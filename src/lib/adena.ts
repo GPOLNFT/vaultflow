@@ -66,6 +66,17 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   });
 }
 
+function utf8ToHex(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  return "0x" + Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function base64ToUtf8(b64: string): string {
+  const bin = atob(b64);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  return new TextDecoder("utf-8").decode(bytes);
+}
+
 export function isAdenaInstalled(): boolean {
   if (typeof window === "undefined") return false;
   return Boolean((window as AdenaWindow).adena);
@@ -256,23 +267,24 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
       };
     }
 
-    const renderQuery = `${pkgPath}:`;
-    const renderUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qrender%22&data=%22${encodeURIComponent(renderQuery)}%22`;
+    const renderHex = utf8ToHex(`${pkgPath}:`);
+    const renderUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qrender%22&data=${renderHex}`;
     const renderRes = await fetchWithTimeout(renderUrl);
     let renderText: string | undefined;
     if (renderRes.ok) {
       const renderJson = await renderRes.json();
       const b64 = renderJson?.result?.response?.ResponseBase?.Data;
-      if (b64) renderText = atob(b64);
+      if (b64) renderText = base64ToUtf8(b64);
     }
 
-    const statsUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qeval%22&data=%22${encodeURIComponent(`${pkgPath}.GetStats()`)}%22`;
+    const statsHex = utf8ToHex(`${pkgPath}.GetStats()`);
+    const statsUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qeval%22&data=${statsHex}`;
     const statsRes = await fetchWithTimeout(statsUrl);
     let statsRaw: string | undefined;
     if (statsRes.ok) {
       const statsJson = await statsRes.json();
       const b64 = statsJson?.result?.response?.ResponseBase?.Data;
-      if (b64) statsRaw = atob(b64);
+      if (b64) statsRaw = base64ToUtf8(b64);
     }
 
     return { connected: true, chainId, height, renderText, statsRaw };
