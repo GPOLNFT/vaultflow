@@ -2,6 +2,7 @@ package vaultflow
 
 import (
 	"chain"
+	"chain/banker"
 	"strings"
 	"testing"
 
@@ -18,7 +19,12 @@ func expectPanic(t *testing.T, name string, fn func()) {
 	fn()
 }
 
-func TestEscrowLifecycleAndSecurity(t *testing.T) {
+func balanceOf(addr address) int64 {
+	b := banker.NewBanker(banker.BankerTypeReadonly, cross)
+	return b.GetCoins(addr).AmountOf(Denom)
+}
+
+func TestEscrowLifecycleSecurityAndBalances(t *testing.T) {
 	client := testutils.TestAddress("client")
 	freelancer := testutils.TestAddress("freelancer")
 	arbiter := testutils.TestAddress("arbiter")
@@ -27,58 +33,82 @@ func TestEscrowLifecycleAndSecurity(t *testing.T) {
 	testing.SetOriginCaller(client)
 	testing.IssueCoins(client, chain.Coins{{Denom: Denom, Amount: 10_000_000}})
 
-	// 1. Insufficient funds must panic
+	// 1. Insufficient GNOT must panic
 	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 100}})
 	expectPanic(t, "insufficient funds", func() {
 		CreateEscrow(cross, freelancer, arbiter, "Audit", "Desc", 7, "M1", "500")
 	})
 
-	// 2. Zero amount must panic
+	// 2. Integer overflow in milestone totals must panic
 	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 1000}})
+	expectPanic(t, "integer overflow", func() {
+		CreateEscrow(cross, freelancer, arbiter, "Overflow", "Desc", 7, "M1,M2", "9223372036854775800,100")
+	})
+
+	// 3. Zero amount must panic
 	expectPanic(t, "zero amount", func() {
 		CreateEscrow(cross, freelancer, arbiter, "Audit", "Desc", 7, "M1", "0")
 	})
 
-	// 3. Invalid recipient must panic
+	// 4. Invalid recipient must panic
 	expectPanic(t, "invalid recipient", func() {
 		CreateEscrow(cross, "", arbiter, "Audit", "Desc", 7, "M1", "500")
 	})
 
-	// 4. Successful escrow creation
+	// 5. Successful escrow creation
+	balBefore := balanceOf(freelancer)
 	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 1_000_000}})
 	id := CreateEscrow(cross, freelancer, arbiter, "Gno Audit", "Full review", 14, "Phase 1,Phase 2", "400000,600000")
 	if id <= 0 {
 		t.Fatalf("expected positive escrow ID, got %d", id)
 	}
 
-	// 5. Unauthorized release by freelancer must panic
+	// 6. Invalid milestone index must panic
+	expectPanic(t, "invalid milestone index negative", func() {
+		ReleaseMilestone(cross, id, -1)
+	})
+	expectPanic(t, "invalid milestone index oob", func() {
+		ReleaseMilestone(cross, id, 99)
+	})
+
+	// 7. Unauthorized release by freelancer must panic
 	testing.SetOriginCaller(freelancer)
 	expectPanic(t, "unauthorized release", func() {
 		ReleaseMilestone(cross, id, 0)
 	})
 
-	// 6. Freelancer submits milestone, client releases
+	// 8. ClaimAfterDeadline before deadline must panic
+	expectPanic(t, "claim before deadline", func() {
+		ClaimAfterDeadline(cross, id)
+	})
+
+	// 9. Freelancer submits milestone, client releases + verify real balance transfer
 	SubmitMilestone(cross, id, 0)
 	testing.SetOriginCaller(client)
 	ReleaseMilestone(cross, id, 0)
+	if got := balanceOf(freelancer) - balBefore; got != 400000 {
+		t.Fatalf("expected freelancer balance +400000 ugnot, got +%d", got)
+	}
 
-	// 7. Double release of same milestone must panic
+	// 10. Double release of same milestone must panic
 	expectPanic(t, "double release", func() {
 		ReleaseMilestone(cross, id, 0)
 	})
 
-	// 8. Cancel and refund remaining
+	// 11. Cancel and refund remaining + verify double refund panics
+	clientBalBeforeRefund := balanceOf(client)
 	refunded := CancelAndRefund(cross, id)
 	if refunded != 600000 {
 		t.Fatalf("expected 600000 refunded, got %d", refunded)
 	}
-
-	// 9. Double refund must panic
+	if got := balanceOf(client) - clientBalBeforeRefund; got != 600000 {
+		t.Fatalf("expected client refund +600000 ugnot, got +%d", got)
+	}
 	expectPanic(t, "double refund", func() {
 		CancelAndRefund(cross, id)
 	})
 
-	// 10. Dispute flow + unauthorized arbiter + valid arbiter ruling
+	// 12. Dispute flow + unauthorized arbiter + invalid recipientBps + valid arbiter ruling
 	testing.SetOriginCaller(client)
 	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 1_000_000}})
 	id2 := CreateEscrow(cross, freelancer, arbiter, "Dispute Case", "Desc", 7, "Full", "1000000")
@@ -90,7 +120,22 @@ func TestEscrowLifecycleAndSecurity(t *testing.T) {
 	})
 
 	testing.SetOriginCaller(arbiter)
+	expectPanic(t, "invalid recipientBps negative", func() {
+		ResolveDispute(cross, id2, -1)
+	})
+	expectPanic(t, "invalid recipientBps over 10000", func() {
+		ResolveDispute(cross, id2, 10001)
+	})
+
+	flBeforeDispute := balanceOf(freelancer)
+	clBeforeDispute := balanceOf(client)
 	ResolveDispute(cross, id2, 5000)
+	if got := balanceOf(freelancer) - flBeforeDispute; got != 500000 {
+		t.Fatalf("expected freelancer dispute payout +500000, got +%d", got)
+	}
+	if got := balanceOf(client) - clBeforeDispute; got != 500000 {
+		t.Fatalf("expected client dispute refund +500000, got +%d", got)
+	}
 
 	// Second resolution must panic
 	expectPanic(t, "double arbiter resolution", func() {
@@ -116,12 +161,20 @@ func TestRevenueSplitAndDustSafety(t *testing.T) {
 		CreateSplit(cross, "Bad Addr", ","+string(b), "5000,5000")
 	})
 
-	// Valid split + distribution
+	// Valid split + distribution + real balance verification (501 + 500 = 1001)
+	aBefore := balanceOf(a)
+	bBefore := balanceOf(b)
 	sid := CreateSplit(cross, "Team Split", string(a)+","+string(b), "5000,5000")
 	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 1001}})
 	dist := DistributeSplit(cross, sid)
 	if dist != 1001 {
 		t.Fatalf("expected 1001 distributed, got %d", dist)
+	}
+	if gotA := balanceOf(a) - aBefore; gotA != 501 {
+		t.Fatalf("expected recA +501 ugnot (with dust), got +%d", gotA)
+	}
+	if gotB := balanceOf(b) - bBefore; gotB != 500 {
+		t.Fatalf("expected recB +500 ugnot, got +%d", gotB)
 	}
 
 	if !strings.Contains(Render(""), "VaultFlow 2.0") {

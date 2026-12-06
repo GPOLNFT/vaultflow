@@ -6,8 +6,10 @@ VaultFlow 2.0 is a non-custodial milestone escrow, arbiter dispute resolution, a
 
 - **Live App:** https://vaultflow-sepia.vercel.app
 - **Repository:** https://github.com/GPOLNFT/vaultflow
+- **Official Network Reference:** https://docs.gno.land/resources/gnoland-networks/
 - **Network:** Gno.land Onyx Testnet (`onyx-1`)
 - **RPC:** `https://rpc.onyx.testnets.gno.land:443`
+- **Tx-Indexer:** `https://indexer.onyx.testnets.gno.land/graphql`
 - **Faucet:** `https://onyx.testnets.gno.land/faucet`
 
 ## Core Features
@@ -16,6 +18,7 @@ VaultFlow 2.0 is a non-custodial milestone escrow, arbiter dispute resolution, a
 - **Timelock Auto-Release & Refund:** Deadline claim (`ClaimAfterDeadline`) and client refund (`CancelAndRefund`) with double-payout protection.
 - **Atomic Revenue Splits:** Distribute incoming `ugnot` across multiple wallets summing to 100% with deterministic zero-dust remainder routing.
 - **1-Click Browser Realm Deploy:** Deploy `realm/vaultflow.gno` directly from the browser via Adena Wallet (`/vm.m_addpkg`).
+- **Automated Source Sync Check:** `npm run build` automatically verifies `realm/vaultflow.gno` matches `src/lib/realmSource.ts`.
 - **Zero Fake Data:** No simulated hashes, no hardcoded analytics, no unsupported token placeholders.
 
 ## Local Setup
@@ -23,6 +26,7 @@ VaultFlow 2.0 is a non-custodial milestone escrow, arbiter dispute resolution, a
 git clone https://github.com/GPOLNFT/vaultflow.git
 cd vaultflow
 npm install
+npm run verify:sync
 npm run dev
 ```
 
