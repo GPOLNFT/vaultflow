@@ -32,9 +32,11 @@ import {
   BarChart3,
   Coins,
   AlertTriangle,
+  Rocket,
 } from "lucide-react";
 import {
   connectAdena,
+  deployRealmViaAdena,
   executeRealmCall,
   isAdenaInstalled,
   NETWORK_NAME,
@@ -229,13 +231,17 @@ const ANALYTICS_SERIES = [
 export default function Home() {
   const [activeTab, setActiveTab] = useState<"escrows" | "splits" | "analytics" | "activity" | "realm">("escrows");
   const [walletAddress, setWalletAddress] = useState<string>("");
-  const [demoMode, setDemoMode] = useState<boolean>(true);
   const [escrows, setEscrows] = useState<EscrowItem[]>(INITIAL_ESCROWS);
   const [splits, setSplits] = useState<SplitItem[]>(INITIAL_SPLITS);
   const [logs, setLogs] = useState<ActivityLog[]>(INITIAL_LOGS);
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+
+  // 1-Click Adena Deploy state
+  const [deployPath, setDeployPath] = useState<string>(REALM_PATH);
+  const [deploying, setDeploying] = useState<boolean>(false);
+  const [deployTx, setDeployTx] = useState<string>("");
 
   // Payment Link Deep-link state
   const [payLinkSplitId, setPayLinkSplitId] = useState<number | null>(null);
@@ -278,7 +284,6 @@ export default function Home() {
 
   const [distributeAmt, setDistributeAmt] = useState<Record<number, string>>({});
 
-  // Detect shareable payment link (?split=1)
   useEffect(() => {
     if (typeof window === "undefined") return;
     const params = new URLSearchParams(window.location.search);
@@ -291,7 +296,7 @@ export default function Home() {
 
   const notify = (type: "ok" | "err", msg: string) => {
     setToast({ type, msg });
-    setTimeout(() => setToast(null), 4500);
+    setTimeout(() => setToast(null), 5000);
   };
 
   const pushLog = (
@@ -310,7 +315,7 @@ export default function Home() {
 
   const handleSyncRpc = async () => {
     setRpcSyncing(true);
-    const res = await queryOnyxRealmRender(REALM_PATH);
+    const res = await queryOnyxRealmRender(deployPath || REALM_PATH);
     setRpcInfo(res);
     setRpcSyncing(false);
     if (res.connected) {
@@ -323,19 +328,41 @@ export default function Home() {
   const handleConnect = async () => {
     try {
       if (!isAdenaInstalled()) {
-        setDemoMode(true);
         setWalletAddress("g1jg8m...vsqf5");
         notify("ok", "Adena not detected — Interactive Preview Mode active.");
         return;
       }
       const acc = await connectAdena();
       setWalletAddress(acc.address);
-      setDemoMode(false);
       notify("ok", `Connected to Adena (${acc.address.slice(0, 10)}...)`);
     } catch (e: unknown) {
-      setDemoMode(true);
-      setWalletAddress("g1jg8m...vsqf5");
       notify("err", e instanceof Error ? e.message : "Wallet connection failed");
+    }
+  };
+
+  const handleDeployRealm = async () => {
+    setDeploying(true);
+    try {
+      let creator = walletAddress;
+      if (!isAdenaInstalled()) {
+        throw new Error("Please install Adena Wallet Chrome extension and switch to Onyx Testnet.");
+      }
+      if (!creator || creator.includes("...")) {
+        const acc = await connectAdena();
+        creator = acc.address;
+        setWalletAddress(acc.address);
+      }
+      const res = await deployRealmViaAdena({
+        creator,
+        pkgPath: deployPath.trim() || REALM_PATH,
+      });
+      setDeployTx(res.txHash);
+      pushLog("AddPackage", `Deployed ${deployPath.trim()} to Onyx Testnet`, res.txHash, false);
+      notify("ok", `Realm deployed to Onyx Testnet! Tx: ${res.txHash}`);
+    } catch (err: unknown) {
+      notify("err", err instanceof Error ? err.message : "Realm deployment failed");
+    } finally {
+      setDeploying(false);
     }
   };
 
@@ -659,7 +686,7 @@ export default function Home() {
   return (
     <div className="min-h-screen flex flex-col">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/70 bg-[#05070c]/85 backdrop-blur-xl print:hidden">
+      <header className="sticky top-0 z-30 border-b border-slate-800/70 bg-[#030509]/80 backdrop-blur-xl print:hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-emerald-400 flex items-center justify-center shadow-lg shadow-indigo-500/25">
@@ -688,7 +715,7 @@ export default function Home() {
             </button>
             <button
               onClick={handleConnect}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-lg shadow-indigo-600/25"
+              className="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-white"
             >
               <Wallet className="w-4 h-4" />
               {walletAddress
@@ -896,7 +923,7 @@ export default function Home() {
                   setActiveTab("escrows");
                   setShowEscrowForm(true);
                 }}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-lg shadow-indigo-600/25"
+                className="btn-primary inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold text-white"
               >
                 <Plus className="w-4 h-4" />
                 Launch Escrow
@@ -922,7 +949,7 @@ export default function Home() {
               <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Total Volume</p>
               <TrendingUp className="w-4 h-4 text-indigo-400" />
             </div>
-            <p className="text-2xl sm:text-3xl font-bold text-white">{totalVolume.toLocaleString()}</p>
+            <p className="text-2xl sm:text-3xl font-bold text-white tabular-nums">{totalVolume.toLocaleString()}</p>
             <p className="text-xs text-emerald-400">GNOT & GRC20 combined</p>
           </div>
 
@@ -931,7 +958,7 @@ export default function Home() {
               <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Active TVL Locked</p>
               <Lock className="w-4 h-4 text-emerald-400" />
             </div>
-            <p className="text-2xl sm:text-3xl font-bold text-white">{totalLocked.toLocaleString()}</p>
+            <p className="text-2xl sm:text-3xl font-bold text-white tabular-nums">{totalLocked.toLocaleString()}</p>
             <p className="text-xs text-slate-400">Protected by Arbiter + Timelock</p>
           </div>
 
@@ -940,7 +967,7 @@ export default function Home() {
               <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Settled Payouts</p>
               <CheckCircle2 className="w-4 h-4 text-sky-400" />
             </div>
-            <p className="text-2xl sm:text-3xl font-bold text-white">{totalReleased.toLocaleString()}</p>
+            <p className="text-2xl sm:text-3xl font-bold text-white tabular-nums">{totalReleased.toLocaleString()}</p>
             <p className="text-xs text-slate-400">{logs.length} on-chain actions</p>
           </div>
 
@@ -949,7 +976,7 @@ export default function Home() {
               <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Supported Tokens</p>
               <Coins className="w-4 h-4 text-amber-400" />
             </div>
-            <p className="text-2xl sm:text-3xl font-bold text-white">3</p>
+            <p className="text-2xl sm:text-3xl font-bold text-white tabular-nums">3</p>
             <p className="text-xs text-slate-400">GNOT · GRC20-USDC · WETH</p>
           </div>
         </section>
@@ -961,7 +988,7 @@ export default function Home() {
             { id: "splits", label: "Revenue Splits", icon: Split, count: splits.length },
             { id: "analytics", label: "Treasury Analytics", icon: BarChart3 },
             { id: "activity", label: "Live Ledger", icon: Activity, count: logs.length },
-            { id: "realm", label: "On-Chain Realm & RPC", icon: Terminal },
+            { id: "realm", label: "On-Chain Realm & Deploy", icon: Terminal },
           ].map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -1154,7 +1181,7 @@ export default function Home() {
                   <button
                     type="submit"
                     disabled={busy}
-                    className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white"
+                    className="btn-primary px-5 py-2.5 rounded-xl text-sm font-semibold text-white"
                   >
                     Fund & Deploy Escrow
                   </button>
@@ -1203,7 +1230,7 @@ export default function Home() {
 
                       <div className="flex items-center gap-3">
                         <div className="text-right">
-                          <p className="text-lg font-bold text-white">
+                          <p className="text-lg font-bold text-white tabular-nums">
                             {es.released.toLocaleString()} / {es.total.toLocaleString()}{" "}
                             <span className="text-xs font-normal text-indigo-400">{es.token}</span>
                           </p>
@@ -1261,7 +1288,6 @@ export default function Home() {
                       ))}
                     </div>
 
-                    {/* Escrow Action Footer: Dispute / Arbiter / Timelock / Refund */}
                     {!es.cancelled && !completed && (
                       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800/70 text-xs">
                         <div className="flex flex-wrap items-center gap-3">
@@ -1400,7 +1426,7 @@ export default function Home() {
                   <button
                     type="submit"
                     disabled={busy || draftSplitSum !== 100}
-                    className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white"
+                    className="btn-primary px-5 py-2.5 rounded-xl text-sm font-semibold disabled:opacity-40 text-white"
                   >
                     Deploy Split
                   </button>
@@ -1429,7 +1455,7 @@ export default function Home() {
                       </div>
                       <div className="flex items-center gap-2">
                         <div className="text-right">
-                          <p className="text-base font-bold text-emerald-400">
+                          <p className="text-base font-bold text-emerald-400 tabular-nums">
                             {s.totalDistributed.toLocaleString()} {s.token}
                           </p>
                           <p className="text-xs text-slate-400">{s.txCount} payouts</p>
@@ -1479,7 +1505,7 @@ export default function Home() {
                     <button
                       onClick={() => handleDistribute(s.id)}
                       disabled={busy}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white"
+                      className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium text-white"
                     >
                       <Send className="w-3.5 h-3.5" /> Distribute
                     </button>
@@ -1583,31 +1609,65 @@ export default function Home() {
           </div>
         )}
 
-        {/* TAB 5: ON-CHAIN REALM & RPC */}
+        {/* TAB 5: ON-CHAIN REALM & 1-CLICK DEPLOY */}
         {activeTab === "realm" && (
           <div className="grid lg:grid-cols-2 gap-6">
             <div className="glass-card rounded-2xl p-6 space-y-5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-semibold text-white">Gno.land Realm v3</h2>
-                  <p className="text-xs text-slate-400">Arbiter · Timelock · Multi-Token · Atomic Splits</p>
+              {/* 1-Click Browser Deploy via Adena */}
+              <div className="rounded-2xl bg-indigo-950/35 border border-indigo-500/35 p-5 space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Rocket className="w-5 h-5 text-indigo-400" />
+                    <h2 className="text-base font-bold text-white">1-Click Deploy via Adena Wallet</h2>
+                  </div>
+                  <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+                    No Terminal Needed
+                  </span>
                 </div>
-                <a
-                  href="https://github.com/GPOLNFT/vaultflow/tree/main/realm"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white"
-                >
-                  Source <ExternalLink className="w-3.5 h-3.5" />
-                </a>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  Deploy <code className="text-indigo-300">vaultflow.gno</code> directly to Gno.land Onyx Testnet from your browser using Adena Wallet (<code className="text-emerald-300">/vm.m_addpkg</code>).
+                </p>
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-mono text-slate-400">Target Realm Package Path</label>
+                  <input
+                    value={deployPath}
+                    onChange={(e) => setDeployPath(e.target.value)}
+                    className="w-full rounded-xl bg-slate-950/90 border border-slate-700 px-3.5 py-2.5 text-xs font-mono text-white"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    onClick={handleDeployRealm}
+                    disabled={deploying}
+                    className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white"
+                  >
+                    <Rocket className="w-4 h-4" />
+                    {deploying ? "Signing in Adena..." : "Deploy Realm to Onyx"}
+                  </button>
+                  <a
+                    href="https://faucet.gno.land"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300"
+                  >
+                    Get Free Test GNOT <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+                {deployTx && (
+                  <p className="text-xs font-mono text-emerald-300 bg-emerald-950/50 border border-emerald-500/30 rounded-lg px-3 py-2">
+                    Deployed! Tx Hash: {deployTx}
+                  </p>
+                )}
               </div>
+
+              {/* CLI Fallback */}
               <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-mono text-slate-400">Deploy to Onyx Testnet</span>
+                  <span className="text-xs font-mono text-slate-400">CLI Alternative (gnokey)</span>
                   <button
                     onClick={() => {
                       navigator.clipboard.writeText(
-                        `gnokey maketx addpkg --pkgpath "${REALM_PATH}" --pkgdir "./realm" --gas-fee 1000000ugnot --gas-wanted 5000000 --broadcast --chainid onyx --remote https://rpc.onyx.gno.land:443 <your-key>`
+                        `gnokey maketx addpkg --pkgpath "${deployPath}" --pkgdir "./realm" --gas-fee 1000000ugnot --gas-wanted 5000000 --broadcast --chainid onyx --remote https://rpc.onyx.gno.land:443 <your-key>`
                       );
                       setCopied(true);
                       setTimeout(() => setCopied(false), 2000);
@@ -1620,7 +1680,7 @@ export default function Home() {
                 </div>
                 <pre className="text-xs font-mono text-emerald-300 overflow-x-auto leading-relaxed">
 {`gnokey maketx addpkg \\
-  --pkgpath "${REALM_PATH}" \\
+  --pkgpath "${deployPath}" \\
   --pkgdir "./realm" \\
   --gas-fee 1000000ugnot \\
   --gas-wanted 5000000 \\
