@@ -88,7 +88,7 @@ func CreateEscrow(
 ) int64 {
 	runtime.AssertOriginCall()
 
-	caller := runtime.PreviousRealm().Address()
+	caller := cur.Previous().Address()
 	if !recipient.IsValid() || recipient == "" {
 		panic("vaultflow: invalid recipient address")
 	}
@@ -142,7 +142,7 @@ func CreateEscrow(
 		panic("vaultflow: total escrow amount must be positive")
 	}
 
-	sent := banker.OriginSend()
+	sent := banker.NewBanker(banker.BankerTypeOriginSend, cur).GetCoins(cur.Address())
 	funded := sent.AmountOf(Denom)
 	if funded < expectedTotal {
 		panic(ufmt.Sprintf("vaultflow: insufficient ugnot sent (got %d, need %d)", funded, expectedTotal))
@@ -175,7 +175,7 @@ func CreateEscrow(
 	if funded > expectedTotal {
 		excess := funded - expectedTotal
 		b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-		b.SendCoins(runtime.CurrentRealm().Address(), caller, chain.Coins{{Denom: Denom, Amount: excess}})
+		b.SendCoins(cur.Address(), caller, chain.Coins{{Denom: Denom, Amount: excess}})
 	}
 
 	return e.ID
@@ -185,7 +185,7 @@ func SubmitMilestone(cur realm, escrowID int64, milestoneIndex int) {
 	runtime.AssertOriginCall()
 
 	e := mustGetEscrow(escrowID)
-	caller := runtime.PreviousRealm().Address()
+	caller := cur.Previous().Address()
 	if caller != e.Recipient {
 		panic("vaultflow: only recipient can submit milestone")
 	}
@@ -207,7 +207,7 @@ func ReleaseMilestone(cur realm, escrowID int64, milestoneIndex int) {
 	runtime.AssertOriginCall()
 
 	e := mustGetEscrow(escrowID)
-	caller := runtime.PreviousRealm().Address()
+	caller := cur.Previous().Address()
 	if caller != e.Client {
 		panic("vaultflow: only the escrow client can release milestones")
 	}
@@ -235,14 +235,14 @@ func ReleaseMilestone(cur realm, escrowID int64, milestoneIndex int) {
 	}
 
 	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-	b.SendCoins(runtime.CurrentRealm().Address(), e.Recipient, chain.Coins{{Denom: Denom, Amount: m.Amount}})
+	b.SendCoins(cur.Address(), e.Recipient, chain.Coins{{Denom: Denom, Amount: m.Amount}})
 }
 
 func RaiseDispute(cur realm, escrowID int64, reason string) {
 	runtime.AssertOriginCall()
 
 	e := mustGetEscrow(escrowID)
-	caller := runtime.PreviousRealm().Address()
+	caller := cur.Previous().Address()
 	if caller != e.Client && caller != e.Recipient {
 		panic("vaultflow: only client or recipient can raise a dispute")
 	}
@@ -270,7 +270,7 @@ func ResolveDispute(cur realm, escrowID int64, recipientBps int64) {
 	runtime.AssertOriginCall()
 
 	e := mustGetEscrow(escrowID)
-	caller := runtime.PreviousRealm().Address()
+	caller := cur.Previous().Address()
 	if caller != e.Arbiter {
 		panic("vaultflow: only the assigned arbiter can resolve disputes")
 	}
@@ -310,7 +310,7 @@ func ResolveDispute(cur realm, escrowID int64, recipientBps int64) {
 	}
 
 	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-	realmAddr := runtime.CurrentRealm().Address()
+	realmAddr := cur.Address()
 	if toRecipient > 0 {
 		b.SendCoins(realmAddr, e.Recipient, chain.Coins{{Denom: Denom, Amount: toRecipient}})
 	}
@@ -323,7 +323,7 @@ func ClaimAfterDeadline(cur realm, escrowID int64) int64 {
 	runtime.AssertOriginCall()
 
 	e := mustGetEscrow(escrowID)
-	caller := runtime.PreviousRealm().Address()
+	caller := cur.Previous().Address()
 	if caller != e.Recipient {
 		panic("vaultflow: only recipient can claim after deadline")
 	}
@@ -352,7 +352,7 @@ func ClaimAfterDeadline(cur realm, escrowID int64) int64 {
 	totalTransactions++
 
 	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-	b.SendCoins(runtime.CurrentRealm().Address(), e.Recipient, chain.Coins{{Denom: Denom, Amount: remaining}})
+	b.SendCoins(cur.Address(), e.Recipient, chain.Coins{{Denom: Denom, Amount: remaining}})
 	return remaining
 }
 
@@ -360,7 +360,7 @@ func CancelAndRefund(cur realm, escrowID int64) int64 {
 	runtime.AssertOriginCall()
 
 	e := mustGetEscrow(escrowID)
-	caller := runtime.PreviousRealm().Address()
+	caller := cur.Previous().Address()
 	if caller != e.Client {
 		panic("vaultflow: only the escrow client can cancel")
 	}
@@ -386,7 +386,7 @@ func CancelAndRefund(cur realm, escrowID int64) int64 {
 	}
 
 	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-	b.SendCoins(runtime.CurrentRealm().Address(), e.Client, chain.Coins{{Denom: Denom, Amount: remaining}})
+	b.SendCoins(cur.Address(), e.Client, chain.Coins{{Denom: Denom, Amount: remaining}})
 	return remaining
 }
 
@@ -423,7 +423,7 @@ func CreateSplit(cur realm, title string, recipientsCSV string, bpsCSV string) i
 		panic(ufmt.Sprintf("vaultflow: basis points must sum to %d (got %d)", MaxBps, sumBps))
 	}
 
-	caller := runtime.PreviousRealm().Address()
+	caller := cur.Previous().Address()
 	nextSplitID++
 	s := &RevenueSplit{
 		ID:         nextSplitID,
@@ -440,14 +440,14 @@ func DistributeSplit(cur realm, splitID int64) int64 {
 	runtime.AssertOriginCall()
 
 	s := mustGetSplit(splitID)
-	sent := banker.OriginSend()
+	sent := banker.NewBanker(banker.BankerTypeOriginSend, cur).GetCoins(cur.Address())
 	amount := sent.AmountOf(Denom)
 	if amount <= 0 {
 		panic("vaultflow: must send positive ugnot to distribute")
 	}
 
 	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-	realmAddr := runtime.CurrentRealm().Address()
+	realmAddr := cur.Address()
 
 	var distributed int64
 	payouts := make([]int64, len(s.Recipients))
@@ -526,16 +526,16 @@ func Render(path string) string {
 }
 
 func mustGetEscrow(id int64) *Escrow {
-	v, ok := escrows.Get(formatID(id))
-	if !ok {
+	v := escrows.Get(formatID(id))
+	if v == nil {
 		panic("vaultflow: escrow not found")
 	}
 	return v.(*Escrow)
 }
 
 func mustGetSplit(id int64) *RevenueSplit {
-	v, ok := splits.Get(formatID(id))
-	if !ok {
+	v := splits.Get(formatID(id))
+	if v == nil {
 		panic("vaultflow: split not found")
 	}
 	return v.(*RevenueSplit)
