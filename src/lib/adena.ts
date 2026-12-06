@@ -48,6 +48,7 @@ export async function executeRealmCall(params: {
   caller: string;
   func: string;
   args: string[];
+  pkgPath?: string;
   sendUgnot?: number;
   memo?: string;
 }): Promise<{ txHash: string; simulated: boolean }> {
@@ -67,7 +68,7 @@ export async function executeRealmCall(params: {
         value: {
           caller: params.caller,
           send,
-          pkg_path: REALM_PATH,
+          pkg_path: params.pkgPath || REALM_PATH,
           func: params.func,
           args: params.args,
         },
