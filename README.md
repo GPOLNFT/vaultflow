@@ -1,42 +1,43 @@
-# VaultFlow — On-Chain Milestone Escrow & Instant Revenue Splitter
+# VaultFlow 2.0 — On-Chain Escrow & Atomic Revenue Splitter on Gno.land
 
-**VaultFlow** is a non-custodial treasury primitive built for **Gno.land (Onyx Testnet)** as part of the Gnome Tavern Hackathon. It solves two everyday problems for Web3 teams, DAOs, and freelancers:
+**Secure Escrow. Transparent Payments. On-Chain Trust.**
 
-1. **Milestone Escrows:** Lock `ugnot` into a transparent on-chain realm and release funds milestone-by-milestone as work is delivered—with built-in client refund protection for unreleased milestones.
-2. **Instant Revenue Splits:** Define multi-recipient basis-point splits (summing to 10,000 bps = 100%) and distribute incoming `ugnot` atomically in a single transaction with zero trapped dust.
+VaultFlow 2.0 is a non-custodial milestone escrow, arbiter dispute resolution, and atomic revenue splitting application built natively for **Gno.land Onyx Testnet (`onyx-1`)** using real **GNOT (`ugnot`)** and **Adena Wallet**.
 
-## Architecture
+- **Live App:** https://vaultflow-sepia.vercel.app
+- **Repository:** https://github.com/GPOLNFT/vaultflow
+- **Network:** Gno.land Onyx Testnet (`onyx-1`)
+- **RPC:** `https://rpc.onyx.testnets.gno.land:443`
+- **Faucet:** `https://onyx.testnets.gno.land/faucet`
 
-- **`realm/vaultflow.gno`** — Pure, auditable Gno v1.6 realm using `chain/banker`, `chain/runtime`, `gno.land/p/nt/avl/v0`, and `gno.land/p/nt/ufmt/v0`. Includes a full on-chain `Render(path string) string` dashboard.
-- **`realm/vaultflow_test.gno`** — Unit tests covering split creation, escrow funding, milestone release, and cancellation refunds.
-- **`src/`** — Production Next.js 15 + Tailwind CSS web application with **Adena Wallet** integration (`window.adena.DoContract`) and an Interactive Preview Mode.
+## Core Features
+- **Real GNOT Milestone Escrows:** Lock `ugnot` in a non-custodial Gno realm and release milestone payouts incrementally.
+- **Arbiter Dispute Resolution:** Optional independent third-party arbiter can resolve disputed escrows once with basis-point precision (`0–10000` bps).
+- **Timelock Auto-Release & Refund:** Deadline claim (`ClaimAfterDeadline`) and client refund (`CancelAndRefund`) with double-payout protection.
+- **Atomic Revenue Splits:** Distribute incoming `ugnot` across multiple wallets summing to 100% with deterministic zero-dust remainder routing.
+- **1-Click Browser Realm Deploy:** Deploy `realm/vaultflow.gno` directly from the browser via Adena Wallet (`/vm.m_addpkg`).
+- **Zero Fake Data:** No simulated hashes, no hardcoded analytics, no unsupported token placeholders.
 
-## Testing & Deploying the Realm (Onyx Testnet)
-
+## Local Setup
 ```bash
-# 1. Run unit tests locally
-cd realm
-gno test -v .
-
-# 2. Deploy to Gno.land Onyx Testnet
-gnokey maketx addpkg \
-  --pkgpath "gno.land/r/gpolnft/vaultflow" \
-  --pkgdir "./realm" \
-  --gas-fee 1000000ugnot \
-  --gas-wanted 5000000 \
-  --broadcast \
-  --chainid onyx \
-  --remote https://rpc.onyx.gno.land:443 \
-  <your-key>
-```
-
-## Running the Frontend Locally
-
-```bash
+git clone https://github.com/GPOLNFT/vaultflow.git
+cd vaultflow
 npm install
 npm run dev
 ```
 
-## License
+## Smart Contract Tests & Deployment
+```bash
+# Run Gno unit tests (requires gno CLI)
+gno test ./realm
 
-MIT
+# Deploy via gnokey CLI (or use 1-Click Deploy in the UI)
+gnokey maketx addpkg \
+  --pkgpath "gno.land/r/<your-address>/vaultflow" \
+  --pkgdir "./realm" \
+  --gas-fee 1000000ugnot \
+  --gas-wanted 10000000 \
+  --broadcast \
+  --chainid onyx-1 \
+  --remote https://rpc.onyx.testnets.gno.land:443 <your-key>
+```
