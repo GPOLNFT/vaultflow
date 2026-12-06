@@ -14,7 +14,6 @@ import {
   Terminal,
   Sparkles,
   Send,
-  Layers,
   Search,
   Activity,
   FileText,
@@ -33,6 +32,8 @@ import {
   Coins,
   AlertTriangle,
   Rocket,
+  BookOpen,
+  ArrowRight,
 } from "lucide-react";
 import {
   connectAdena,
@@ -228,8 +229,47 @@ const ANALYTICS_SERIES = [
   { label: "Sun", volume: 5350 },
 ];
 
+function VaultFlowLogo() {
+  return (
+    <svg
+      width="42"
+      height="42"
+      viewBox="0 0 42 42"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="shrink-0 drop-shadow-[0_0_14px_rgba(99,102,241,0.45)]"
+    >
+      <defs>
+        <linearGradient id="vfBg" x1="0" y1="0" x2="42" y2="42" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#6366F1" />
+          <stop offset="55%" stopColor="#8B5CF6" />
+          <stop offset="100%" stopColor="#10B981" />
+        </linearGradient>
+      </defs>
+      <rect x="1" y="1" width="40" height="40" rx="12" fill="url(#vfBg)" />
+      <rect x="1.5" y="1.5" width="39" height="39" rx="11.5" stroke="white" strokeOpacity="0.24" />
+      <path
+        d="M12.5 13.5L21 29.5L29.5 13.5"
+        stroke="white"
+        strokeWidth="3.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M16.5 13.5L21 21.5L25.5 13.5"
+        stroke="#A7F3D0"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<"escrows" | "splits" | "analytics" | "activity" | "realm">("escrows");
+  const [activeTab, setActiveTab] = useState<
+    "escrows" | "splits" | "analytics" | "activity" | "realm" | "howto"
+  >("escrows");
   const [walletAddress, setWalletAddress] = useState<string>("");
   const [escrows, setEscrows] = useState<EscrowItem[]>(INITIAL_ESCROWS);
   const [splits, setSplits] = useState<SplitItem[]>(INITIAL_SPLITS);
@@ -238,28 +278,22 @@ export default function Home() {
   const [busy, setBusy] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
-  // 1-Click Adena Deploy state
+  // 1-Click Adena Deploy state (auto-populated with connected wallet address)
   const [deployPath, setDeployPath] = useState<string>(REALM_PATH);
   const [deploying, setDeploying] = useState<boolean>(false);
   const [deployTx, setDeployTx] = useState<string>("");
 
-  // Payment Link Deep-link state
   const [payLinkSplitId, setPayLinkSplitId] = useState<number | null>(null);
-
-  // Live Onyx RPC Sync state
   const [rpcSyncing, setRpcSyncing] = useState(false);
   const [rpcInfo, setRpcInfo] = useState<{ connected: boolean; height?: string; renderText?: string; error?: string } | null>(null);
 
-  // Filters
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "disputed" | "completed" | "cancelled">("all");
 
-  // Modals
   const [receiptEscrow, setReceiptEscrow] = useState<EscrowItem | null>(null);
   const [resolveEscrow, setResolveEscrow] = useState<EscrowItem | null>(null);
   const [arbiterPct, setArbiterPct] = useState<number>(50);
 
-  // Dynamic New Escrow Form
   const [showEscrowForm, setShowEscrowForm] = useState(false);
   const [escrowTitle, setEscrowTitle] = useState("");
   const [escrowCategory, setEscrowCategory] = useState("Engineering");
@@ -272,7 +306,6 @@ export default function Home() {
     { label: "Milestone 2 — Final Delivery", amount: "700" },
   ]);
 
-  // Dynamic New Split Form
   const [showSplitForm, setShowSplitForm] = useState(false);
   const [splitTitle, setSplitTitle] = useState("");
   const [splitToken, setSplitToken] = useState<TokenSymbol>("GNOT");
@@ -293,6 +326,17 @@ export default function Home() {
       setActiveTab("splits");
     }
   }, []);
+
+  const goHome = () => {
+    setActiveTab("escrows");
+    setShowEscrowForm(false);
+    setShowSplitForm(false);
+    setReceiptEscrow(null);
+    setResolveEscrow(null);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
 
   const notify = (type: "ok" | "err", msg: string) => {
     setToast({ type, msg });
@@ -334,7 +378,9 @@ export default function Home() {
       }
       const acc = await connectAdena();
       setWalletAddress(acc.address);
-      notify("ok", `Connected to Adena (${acc.address.slice(0, 10)}...)`);
+      const userRealm = `gno.land/r/${acc.address}/vaultflow`;
+      setDeployPath(userRealm);
+      notify("ok", `Connected to Adena (${acc.address.slice(0, 10)}...) · Realm path auto-set!`);
     } catch (e: unknown) {
       notify("err", e instanceof Error ? e.message : "Wallet connection failed");
     }
@@ -344,6 +390,7 @@ export default function Home() {
     setDeploying(true);
     try {
       let creator = walletAddress;
+      let targetPath = deployPath.trim();
       if (!isAdenaInstalled()) {
         throw new Error("Please install Adena Wallet Chrome extension and switch to Onyx Testnet.");
       }
@@ -352,12 +399,16 @@ export default function Home() {
         creator = acc.address;
         setWalletAddress(acc.address);
       }
+      if (!targetPath || targetPath === REALM_PATH) {
+        targetPath = `gno.land/r/${creator}/vaultflow`;
+        setDeployPath(targetPath);
+      }
       const res = await deployRealmViaAdena({
         creator,
-        pkgPath: deployPath.trim() || REALM_PATH,
+        pkgPath: targetPath,
       });
       setDeployTx(res.txHash);
-      pushLog("AddPackage", `Deployed ${deployPath.trim()} to Onyx Testnet`, res.txHash, false);
+      pushLog("AddPackage", `Deployed ${targetPath} to Onyx Testnet`, res.txHash, false);
       notify("ok", `Realm deployed to Onyx Testnet! Tx: ${res.txHash}`);
     } catch (err: unknown) {
       notify("err", err instanceof Error ? err.message : "Realm deployment failed");
@@ -382,6 +433,7 @@ export default function Home() {
       const total = parsed.reduce((acc, m) => acc + m.amount, 0);
       const res = await executeRealmCall({
         caller: walletAddress || "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
+        pkgPath: deployPath,
         func: "CreateEscrow",
         args: [
           escrowRecipient.trim(),
@@ -434,6 +486,7 @@ export default function Home() {
     try {
       const res = await executeRealmCall({
         caller: walletAddress || "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
+        pkgPath: deployPath,
         func: "ReleaseMilestone",
         args: [String(escrowId), String(idx)],
       });
@@ -459,6 +512,7 @@ export default function Home() {
     try {
       const res = await executeRealmCall({
         caller: walletAddress || "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
+        pkgPath: deployPath,
         func: "RaiseDispute",
         args: [String(escrowId)],
       });
@@ -478,6 +532,7 @@ export default function Home() {
       const toRecipient = Math.round((remaining * arbiterPct) / 100);
       const res = await executeRealmCall({
         caller: walletAddress || "g1edq40928u2a5satrlxzagqqa5m6vmuze0euc8p",
+        pkgPath: deployPath,
         func: "ResolveDispute",
         args: [String(resolveEscrow.id), String(arbiterPct * 100)],
       });
@@ -511,6 +566,7 @@ export default function Home() {
     try {
       const res = await executeRealmCall({
         caller: walletAddress || "g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj",
+        pkgPath: deployPath,
         func: "ClaimAfterDeadline",
         args: [String(escrowId)],
       });
@@ -540,6 +596,7 @@ export default function Home() {
     try {
       const res = await executeRealmCall({
         caller: walletAddress || "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
+        pkgPath: deployPath,
         func: "CancelAndRefund",
         args: [String(escrowId)],
       });
@@ -567,6 +624,7 @@ export default function Home() {
     try {
       const res = await executeRealmCall({
         caller: walletAddress || "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
+        pkgPath: deployPath,
         func: "CreateSplit",
         args: [
           splitTitle.trim(),
@@ -612,6 +670,7 @@ export default function Home() {
     try {
       const res = await executeRealmCall({
         caller: walletAddress || "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
+        pkgPath: deployPath,
         func: "DistributeSplit",
         args: [String(splitId)],
         sendUgnot: target.token === "GNOT" ? Math.round(amt * 1_000_000) : 0,
@@ -686,36 +745,42 @@ export default function Home() {
   return (
     <div className="min-h-screen flex flex-col">
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/70 bg-[#030509]/80 backdrop-blur-xl print:hidden">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-emerald-400 flex items-center justify-center shadow-lg shadow-indigo-500/25">
-              <Layers className="w-5 h-5 text-white" />
-            </div>
-            <div className="flex items-center gap-2.5">
-              <span className="font-bold text-lg tracking-tight text-white">VaultFlow</span>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
-                v3.0
-              </span>
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                {rpcInfo?.connected ? `Onyx #${rpcInfo.height}` : NETWORK_NAME}
-              </span>
-            </div>
+      <header className="sticky top-0 z-30 border-b border-slate-800/70 bg-[#030509]/85 backdrop-blur-xl print:hidden">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-20 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <button
+              onClick={goHome}
+              className="flex items-center gap-3 group focus:outline-none text-left"
+              title="Back to Home"
+            >
+              <VaultFlowLogo />
+              <div className="flex items-center gap-2.5">
+                <span className="font-extrabold text-2xl sm:text-[26px] tracking-tight gradient-text group-hover:opacity-90 transition">
+                  VaultFlow
+                </span>
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-indigo-500/20 text-indigo-300 border border-indigo-500/35">
+                  v3.0
+                </span>
+              </div>
+            </button>
+            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              {rpcInfo?.connected ? `Onyx #${rpcInfo.height}` : NETWORK_NAME}
+            </span>
           </div>
 
           <div className="flex items-center gap-2.5">
             <button
               onClick={handleSyncRpc}
               disabled={rpcSyncing}
-              className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 px-3 py-2 rounded-xl transition"
+              className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-300 bg-slate-900/90 hover:bg-slate-800 border border-slate-700/80 px-3.5 py-2.5 rounded-xl transition"
             >
               <RefreshCw className={`w-3.5 h-3.5 text-emerald-400 ${rpcSyncing ? "animate-spin" : ""}`} />
               {rpcSyncing ? "Syncing..." : "Sync Onyx RPC"}
             </button>
             <button
               onClick={handleConnect}
-              className="btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium text-white"
+              className="btn-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white"
             >
               <Wallet className="w-4 h-4" />
               {walletAddress
@@ -819,7 +884,7 @@ export default function Home() {
             <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-4 space-y-2 text-xs font-mono print:bg-slate-100 print:border-slate-300">
               <div className="flex justify-between">
                 <span className="text-slate-400">Realm Path</span>
-                <span className="text-indigo-300 print:text-black">{REALM_PATH}</span>
+                <span className="text-indigo-300 print:text-black">{deployPath}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Token</span>
@@ -871,7 +936,7 @@ export default function Home() {
               <button
                 onClick={() => {
                   navigator.clipboard.writeText(
-                    `VaultFlow Invoice | Escrow #${receiptEscrow.id}: ${receiptEscrow.title} | ${receiptEscrow.released}/${receiptEscrow.total} ${receiptEscrow.token} | ${REALM_PATH}`
+                    `VaultFlow Invoice | Escrow #${receiptEscrow.id}: ${receiptEscrow.title} | ${receiptEscrow.released}/${receiptEscrow.total} ${receiptEscrow.token} | ${deployPath}`
                   );
                   notify("ok", "Invoice proof copied to clipboard");
                 }}
@@ -887,7 +952,6 @@ export default function Home() {
 
       {/* Main Content */}
       <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 flex-1 space-y-8 print:hidden">
-        {/* Shareable Payment Link Banner */}
         {payLinkSplitId && (
           <div className="glass-card rounded-2xl p-4 border border-emerald-500/40 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 text-sm text-emerald-200">
@@ -981,14 +1045,15 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Tabs */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-800/80 pb-3">
+        {/* Larger Navigation Tabs + How to Use */}
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-slate-800/80 pb-4">
           {[
             { id: "escrows", label: "Milestone Escrows", icon: ShieldCheck, count: escrows.length },
             { id: "splits", label: "Revenue Splits", icon: Split, count: splits.length },
             { id: "analytics", label: "Treasury Analytics", icon: BarChart3 },
             { id: "activity", label: "Live Ledger", icon: Activity, count: logs.length },
             { id: "realm", label: "On-Chain Realm & Deploy", icon: Terminal },
+            { id: "howto", label: "How to Use", icon: BookOpen },
           ].map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -996,16 +1061,20 @@ export default function Home() {
               <button
                 key={t.id}
                 onClick={() => setActiveTab(t.id as typeof activeTab)}
-                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition ${
+                className={`inline-flex items-center gap-2.5 px-5 py-3 rounded-xl text-[15px] font-semibold transition ${
                   active
-                    ? "bg-indigo-600/20 text-indigo-200 border border-indigo-500/40"
-                    : "text-slate-400 hover:text-white hover:bg-slate-800/50"
+                    ? "bg-indigo-600/25 text-white border border-indigo-400/50 shadow-lg shadow-indigo-500/15"
+                    : "text-slate-300 hover:text-white bg-slate-900/40 hover:bg-slate-800/70 border border-slate-800/80"
                 }`}
               >
-                <Icon className="w-4 h-4" />
-                {t.label}
+                <Icon className={`w-4.5 h-4.5 ${active ? "text-indigo-300" : "text-slate-400"}`} />
+                <span>{t.label}</span>
                 {t.count !== undefined && (
-                  <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-800/90 text-slate-300">
+                  <span
+                    className={`text-xs font-mono px-2 py-0.5 rounded-md ${
+                      active ? "bg-indigo-500/30 text-indigo-100" : "bg-slate-800 text-slate-300"
+                    }`}
+                  >
                     {t.count}
                   </span>
                 )}
@@ -1613,7 +1682,6 @@ export default function Home() {
         {activeTab === "realm" && (
           <div className="grid lg:grid-cols-2 gap-6">
             <div className="glass-card rounded-2xl p-6 space-y-5">
-              {/* 1-Click Browser Deploy via Adena */}
               <div className="rounded-2xl bg-indigo-950/35 border border-indigo-500/35 p-5 space-y-4">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
@@ -1621,11 +1689,11 @@ export default function Home() {
                     <h2 className="text-base font-bold text-white">1-Click Deploy via Adena Wallet</h2>
                   </div>
                   <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
-                    No Terminal Needed
+                    Auto-Wallet Path
                   </span>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Deploy <code className="text-indigo-300">vaultflow.gno</code> directly to Gno.land Onyx Testnet from your browser using Adena Wallet (<code className="text-emerald-300">/vm.m_addpkg</code>).
+                  Connect Adena to auto-fill <code className="text-indigo-300">gno.land/r/&lt;your-address&gt;/vaultflow</code> and deploy directly to Onyx Testnet.
                 </p>
                 <div className="space-y-2">
                   <label className="block text-[11px] font-mono text-slate-400">Target Realm Package Path</label>
@@ -1660,7 +1728,6 @@ export default function Home() {
                 )}
               </div>
 
-              {/* CLI Fallback */}
               <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-mono text-slate-400">CLI Alternative (gnokey)</span>
@@ -1710,6 +1777,90 @@ export default function Home() {
               <pre className="rounded-xl bg-slate-950 border border-slate-800 p-4 text-xs font-mono text-slate-300 overflow-x-auto whitespace-pre-wrap leading-relaxed">
                 {liveRenderMarkdown}
               </pre>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 6: HOW TO USE */}
+        {activeTab === "howto" && (
+          <div className="space-y-6">
+            <div className="glass-card rounded-2xl p-6 sm:p-8 space-y-3">
+              <span className="text-xs font-mono uppercase tracking-wider text-indigo-400">
+                Quick Start Guide
+              </span>
+              <h2 className="text-2xl font-bold text-white">How to Use VaultFlow in 5 Simple Steps</h2>
+              <p className="text-sm text-slate-400 max-w-3xl leading-relaxed">
+                VaultFlow lets DAOs, teams, and freelancers lock funds into milestone-based Gno.land escrows and distribute revenue atomically — with zero protocol fees and full on-chain auditability.
+              </p>
+            </div>
+
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {[
+                {
+                  step: "01",
+                  title: "Connect Adena Wallet",
+                  desc: "Install the official Adena Chrome extension, switch to Gno.land Onyx Testnet, and click Connect Adena in the top-right corner. Your personal realm path is assigned automatically.",
+                  cta: "Connect Wallet",
+                  action: handleConnect,
+                },
+                {
+                  step: "02",
+                  title: "Deploy Your Realm (1-Click)",
+                  desc: "Open the On-Chain Realm & Deploy tab, grab free test GNOT from the faucet if needed, and click Deploy Realm to Onyx. No terminal or CLI setup required.",
+                  cta: "Open Deploy Tab",
+                  action: () => setActiveTab("realm"),
+                },
+                {
+                  step: "03",
+                  title: "Create a Milestone Escrow",
+                  desc: "Click Launch Escrow, pick GNOT or GRC20, set a recipient, an optional Arbiter judge, a timelock deadline, and split the budget into clear milestones.",
+                  cta: "Launch Escrow",
+                  action: () => {
+                    setActiveTab("escrows");
+                    setShowEscrowForm(true);
+                  },
+                },
+                {
+                  step: "04",
+                  title: "Release, Dispute & Export PDF",
+                  desc: "Approve completed milestones one by one. If an issue arises, freeze funds with Raise Dispute so the Arbiter can settle fairly — or click the receipt icon to export a printable PDF invoice.",
+                  cta: "View Escrows",
+                  action: () => setActiveTab("escrows"),
+                },
+                {
+                  step: "05",
+                  title: "Atomic Splits & Payment Links",
+                  desc: "Create a Revenue Split with custom percentages summing to 100%. Copy the shareable Payment Link (/?split=id) so anyone can pay and auto-distribute to all recipients in one transaction.",
+                  cta: "Open Revenue Splits",
+                  action: () => setActiveTab("splits"),
+                },
+                {
+                  step: "06",
+                  title: "Verify Live On-Chain State",
+                  desc: "Use Sync Onyx RPC to query the Gno.land vm/qrender endpoint directly and inspect every action in the Live Ledger and Treasury Analytics tabs.",
+                  cta: "Sync Onyx RPC",
+                  action: handleSyncRpc,
+                },
+              ].map((item) => (
+                <div
+                  key={item.step}
+                  className="glass-card glass-card-hover rounded-2xl p-6 flex flex-col justify-between gap-5"
+                >
+                  <div className="space-y-3">
+                    <span className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-sm font-mono font-bold text-indigo-300">
+                      {item.step}
+                    </span>
+                    <h3 className="text-lg font-semibold text-white">{item.title}</h3>
+                    <p className="text-sm text-slate-400 leading-relaxed">{item.desc}</p>
+                  </div>
+                  <button
+                    onClick={item.action}
+                    className="inline-flex items-center gap-1.5 text-sm font-semibold text-indigo-300 hover:text-emerald-300 transition w-fit"
+                  >
+                    {item.cta} <ArrowRight className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
             </div>
           </div>
         )}
