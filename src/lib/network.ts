@@ -4,7 +4,7 @@ export const ONYX_NETWORK = {
   rpcUrl: "https://rpc.onyx.testnets.gno.land:443",
   gnowebUrl: "https://onyx.testnets.gno.land",
   faucetUrl: "https://onyx.testnets.gno.land/faucet",
-  explorerUrl: "https://gnoscope.com/?network=onyx",
+  explorerUrl: "https://gnoscan.io/transactions/details?chainId=onyx-1",
   defaultRealmPath: "gno.land/r/gpolnft/v4/vaultflow",
   denom: "ugnot",
   displayDenom: "GNOT",
@@ -25,5 +25,5 @@ export function formatGnotFromUgnot(ugnot: number | string): string {
 }
 
 export function getTxExplorerUrl(txHash: string): string {
-  return `${ONYX_NETWORK.explorerUrl}&tx=${encodeURIComponent(txHash)}`;
+  return `${ONYX_NETWORK.explorerUrl}&txhash=${encodeURIComponent(txHash)}`;
 }
