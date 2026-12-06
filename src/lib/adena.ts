@@ -1,4 +1,4 @@
-import { GNOMOD_TOML, VAULTFLOW_GNO_SOURCE } from "./realmSource";
+import { VAULTFLOW_GNO_SOURCE } from "./realmSource";
 import { ONYX_NETWORK } from "./network";
 
 export interface AdenaAccount {
@@ -39,6 +39,7 @@ export const EXPECTED_CHAIN_ID = ONYX_NETWORK.chainId;
 export const REALM_PATH = ONYX_NETWORK.defaultRealmPath;
 
 const RPC_TIMEOUT_MS = 8000;
+const ADENA_SIGN_TIMEOUT_MS = 60000;
 
 async function fetchWithTimeout(url: string, timeoutMs = RPC_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
@@ -48,6 +49,21 @@ async function fetchWithTimeout(url: string, timeoutMs = RPC_TIMEOUT_MS): Promis
   } finally {
     clearTimeout(timer);
   }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`${label} zaman aşımına uğradı (${ms / 1000}s).`)), ms);
+    promise
+      .then((v) => {
+        clearTimeout(t);
+        resolve(v);
+      })
+      .catch((e) => {
+        clearTimeout(t);
+        reject(e);
+      });
+  });
 }
 
 export function isAdenaInstalled(): boolean {
@@ -118,29 +134,34 @@ export async function deployRealmViaAdena(params: {
 
   const cleanPath = params.pkgPath.trim();
   const pkgName = cleanPath.split("/").pop() || "vaultflow";
+  const dynamicGnomod = `module = "${cleanPath}"\ngno = "0.9"\n`;
 
-  const res = await w.adena.DoContract({
-    messages: [
-      {
-        type: "/vm.m_addpkg",
-        value: {
-          creator: params.creator,
-          package: {
-            name: pkgName,
-            path: cleanPath,
-            files: [
-              { name: "gnomod.toml", body: GNOMOD_TOML },
-              { name: "vaultflow.gno", body: VAULTFLOW_GNO_SOURCE },
-            ],
+  const res = await withTimeout(
+    w.adena.DoContract({
+      messages: [
+        {
+          type: "/vm.m_addpkg",
+          value: {
+            creator: params.creator,
+            package: {
+              name: pkgName,
+              path: cleanPath,
+              files: [
+                { name: "gnomod.toml", body: dynamicGnomod },
+                { name: "vaultflow.gno", body: VAULTFLOW_GNO_SOURCE },
+              ],
+            },
+            deposit: params.depositUgnot ? `${params.depositUgnot}ugnot` : "",
           },
-          deposit: params.depositUgnot ? `${params.depositUgnot}ugnot` : "",
         },
-      },
-    ],
-    gasFee: 1000000,
-    gasWanted: 10000000,
-    memo: `VaultFlow 2.0 Deploy (${cleanPath})`,
-  });
+      ],
+      gasFee: 1000000,
+      gasWanted: 10000000,
+      memo: `VaultFlow 2.0 Deploy (${cleanPath})`,
+    }),
+    ADENA_SIGN_TIMEOUT_MS,
+    "Adena Deploy"
+  );
 
   if (res.code !== 0 || !res.data?.hash) {
     throw new Error(res.message || "Realm deploy işlemi Adena tarafından reddedildi veya başarısız oldu.");
@@ -175,23 +196,27 @@ export async function executeRealmCall(params: {
   }
 
   const send = params.sendUgnot && params.sendUgnot > 0 ? `${params.sendUgnot}ugnot` : "";
-  const res = await w.adena.DoContract({
-    messages: [
-      {
-        type: "/vm.m_call",
-        value: {
-          caller: params.caller,
-          send,
-          pkg_path: params.pkgPath || REALM_PATH,
-          func: params.func,
-          args: params.args,
+  const res = await withTimeout(
+    w.adena.DoContract({
+      messages: [
+        {
+          type: "/vm.m_call",
+          value: {
+            caller: params.caller,
+            send,
+            pkg_path: params.pkgPath || REALM_PATH,
+            func: params.func,
+            args: params.args,
+          },
         },
-      },
-    ],
-    gasFee: 1000000,
-    gasWanted: 5000000,
-    memo: params.memo || `VaultFlow 2.0: ${params.func}`,
-  });
+      ],
+      gasFee: 1000000,
+      gasWanted: 5000000,
+      memo: params.memo || `VaultFlow 2.0: ${params.func}`,
+    }),
+    ADENA_SIGN_TIMEOUT_MS,
+    `Adena ${params.func}`
+  );
 
   if (res.code !== 0 || !res.data?.hash) {
     throw new Error(res.message || "İşlem Adena Wallet tarafından reddedildi veya başarısız oldu.");
