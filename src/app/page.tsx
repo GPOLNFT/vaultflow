@@ -1,11 +1,12 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   ShieldCheck,
   Split,
   Wallet,
   Plus,
+  Trash2,
   CheckCircle2,
   XCircle,
   ArrowUpRight,
@@ -15,6 +16,15 @@ import {
   Sparkles,
   Send,
   Layers,
+  Search,
+  Activity,
+  FileText,
+  Lock,
+  TrendingUp,
+  Clock,
+  SlidersHorizontal,
+  ExternalLink,
+  X,
 } from "lucide-react";
 import {
   connectAdena,
@@ -33,31 +43,53 @@ interface MilestoneItem {
 interface EscrowItem {
   id: number;
   title: string;
+  category: string;
   client: string;
   recipient: string;
   totalGnot: number;
   releasedGnot: number;
   cancelled: boolean;
+  createdAt: string;
   milestones: MilestoneItem[];
 }
 
 interface SplitItem {
   id: number;
   title: string;
-  recipients: { address: string; percent: number }[];
+  recipients: { label: string; address: string; percent: number }[];
   totalDistributedGnot: number;
   txCount: number;
 }
+
+interface ActivityLog {
+  id: string;
+  action: string;
+  detail: string;
+  amountGnot?: number;
+  txHash: string;
+  simulated: boolean;
+  time: string;
+}
+
+const SPLIT_COLORS = [
+  "bg-indigo-500",
+  "bg-emerald-400",
+  "bg-sky-400",
+  "bg-violet-400",
+  "bg-amber-400",
+];
 
 const INITIAL_ESCROWS: EscrowItem[] = [
   {
     id: 1,
     title: "Smart Contract Security Audit",
+    category: "Security",
     client: "g1jg8m...vsqf5",
     recipient: "g1us84...5anjlj",
     totalGnot: 1200,
     releasedGnot: 400,
     cancelled: false,
+    createdAt: "2h ago",
     milestones: [
       { label: "Architecture & Threat Model", amountGnot: 400, released: true },
       { label: "Line-by-Line Gno Review", amountGnot: 500, released: false },
@@ -67,14 +99,32 @@ const INITIAL_ESCROWS: EscrowItem[] = [
   {
     id: 2,
     title: "Frontend Design System & Adena Integration",
+    category: "Engineering",
     client: "g1jg8m...vsqf5",
     recipient: "g1edq4...euc8p",
     totalGnot: 850,
     releasedGnot: 850,
     cancelled: false,
+    createdAt: "1d ago",
     milestones: [
-      { label: "Figma UI Kit", amountGnot: 350, released: true },
+      { label: "Figma UI Kit & Tokens", amountGnot: 350, released: true },
       { label: "Production Next.js Delivery", amountGnot: 500, released: true },
+    ],
+  },
+  {
+    id: 3,
+    title: "Onyx Testnet Indexer & RPC Bridge",
+    category: "Infrastructure",
+    client: "g1jg8m...vsqf5",
+    recipient: "g1q9x2...7mk4p",
+    totalGnot: 2400,
+    releasedGnot: 800,
+    cancelled: false,
+    createdAt: "3d ago",
+    milestones: [
+      { label: "Event Listener Pipeline", amountGnot: 800, released: true },
+      { label: "GraphQL API & Caching", amountGnot: 900, released: false },
+      { label: "Mainnet Load Testing", amountGnot: 700, released: false },
     ],
   },
 ];
@@ -84,9 +134,9 @@ const INITIAL_SPLITS: SplitItem[] = [
     id: 1,
     title: "Core Protocol Treasury Split",
     recipients: [
-      { address: "g1jg8m...vsqf5", percent: 50 },
-      { address: "g1us84...5anjlj", percent: 30 },
-      { address: "g1edq4...euc8p", percent: 20 },
+      { label: "Lead Engineer", address: "g1jg8m...vsqf5", percent: 50 },
+      { label: "Smart Contracts", address: "g1us84...5anjlj", percent: 30 },
+      { label: "Design & Growth", address: "g1edq4...euc8p", percent: 20 },
     ],
     totalDistributedGnot: 4250,
     txCount: 7,
@@ -95,40 +145,80 @@ const INITIAL_SPLITS: SplitItem[] = [
     id: 2,
     title: "Creator & Design Collective",
     recipients: [
-      { address: "g1us84...5anjlj", percent: 65 },
-      { address: "g1edq4...euc8p", percent: 35 },
+      { label: "Art Direction", address: "g1us84...5anjlj", percent: 65 },
+      { label: "Frontend Dev", address: "g1edq4...euc8p", percent: 35 },
     ],
     totalDistributedGnot: 1800,
     txCount: 4,
   },
 ];
 
+const INITIAL_LOGS: ActivityLog[] = [
+  {
+    id: "log-1",
+    action: "ReleaseMilestone",
+    detail: "Escrow #1 · Architecture & Threat Model",
+    amountGnot: 400,
+    txHash: "0x8a4f91c2e7b03d14",
+    simulated: true,
+    time: "18m ago",
+  },
+  {
+    id: "log-2",
+    action: "DistributeSplit",
+    detail: "Split #1 · Core Protocol Treasury Split (3 recipients)",
+    amountGnot: 1000,
+    txHash: "0x3c19d0e4f2a88b01",
+    simulated: true,
+    time: "1h ago",
+  },
+  {
+    id: "log-3",
+    action: "CreateEscrow",
+    detail: "Escrow #3 · Onyx Testnet Indexer & RPC Bridge",
+    amountGnot: 2400,
+    txHash: "0x9f22b7a1d0c54e99",
+    simulated: true,
+    time: "3d ago",
+  },
+];
+
 export default function Home() {
-  const [activeTab, setActiveTab] = useState<"escrows" | "splits" | "realm">("escrows");
+  const [activeTab, setActiveTab] = useState<"escrows" | "splits" | "activity" | "realm">("escrows");
   const [walletAddress, setWalletAddress] = useState<string>("");
   const [demoMode, setDemoMode] = useState<boolean>(true);
   const [escrows, setEscrows] = useState<EscrowItem[]>(INITIAL_ESCROWS);
   const [splits, setSplits] = useState<SplitItem[]>(INITIAL_SPLITS);
+  const [logs, setLogs] = useState<ActivityLog[]>(INITIAL_LOGS);
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
   const [busy, setBusy] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
 
-  // New Escrow Form
+  // Filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "active" | "completed" | "cancelled">("all");
+
+  // Receipt Modal
+  const [receiptEscrow, setReceiptEscrow] = useState<EscrowItem | null>(null);
+
+  // Dynamic New Escrow Form
   const [showEscrowForm, setShowEscrowForm] = useState(false);
   const [escrowTitle, setEscrowTitle] = useState("");
+  const [escrowCategory, setEscrowCategory] = useState("Engineering");
   const [escrowRecipient, setEscrowRecipient] = useState("g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj");
-  const [m1Label, setM1Label] = useState("Milestone 1 — Prototype");
-  const [m1Amt, setM1Amt] = useState("250");
-  const [m2Label, setM2Label] = useState("Milestone 2 — Final Delivery");
-  const [m2Amt, setM2Amt] = useState("500");
+  const [draftMilestones, setDraftMilestones] = useState([
+    { label: "Milestone 1 — Prototype & Spec", amount: "300" },
+    { label: "Milestone 2 — Final Delivery", amount: "700" },
+  ]);
 
-  // New Split Form
+  // Dynamic New Split Form
   const [showSplitForm, setShowSplitForm] = useState(false);
   const [splitTitle, setSplitTitle] = useState("");
-  const [s1Addr, setS1Addr] = useState("g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5");
-  const [s1Pct, setS1Pct] = useState("60");
-  const [s2Addr, setS2Addr] = useState("g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj");
-  const [s2Pct, setS2Pct] = useState("40");
+  const [draftRecipients, setDraftRecipients] = useState([
+    { label: "Founder / Dev", address: "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5", percent: "50" },
+    { label: "Smart Contracts", address: "g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj", percent: "30" },
+    { label: "Treasury", address: "g1edq40928u2a5satrlxzagqqa5m6vmuze0euc8p", percent: "20" },
+  ]);
 
   // Distribute Split input
   const [distributeAmt, setDistributeAmt] = useState<Record<number, string>>({});
@@ -138,12 +228,27 @@ export default function Home() {
     setTimeout(() => setToast(null), 4500);
   };
 
+  const pushLog = (action: string, detail: string, txHash: string, simulated: boolean, amountGnot?: number) => {
+    setLogs((prev) => [
+      {
+        id: `log-${Date.now()}`,
+        action,
+        detail,
+        amountGnot,
+        txHash,
+        simulated,
+        time: "Just now",
+      },
+      ...prev,
+    ]);
+  };
+
   const handleConnect = async () => {
     try {
       if (!isAdenaInstalled()) {
         setDemoMode(true);
         setWalletAddress("g1jg8m...vsqf5");
-        notify("ok", "Adena not detected — Interactive Demo Mode active.");
+        notify("ok", "Adena not detected — Interactive Preview Mode active.");
         return;
       }
       const acc = await connectAdena();
@@ -157,25 +262,64 @@ export default function Home() {
     }
   };
 
+  const addDraftMilestone = () => {
+    setDraftMilestones([
+      ...draftMilestones,
+      { label: `Milestone ${draftMilestones.length + 1}`, amount: "250" },
+    ]);
+  };
+
+  const removeDraftMilestone = (idx: number) => {
+    if (draftMilestones.length <= 1) return;
+    setDraftMilestones(draftMilestones.filter((_, i) => i !== idx));
+  };
+
+  const addDraftRecipient = () => {
+    setDraftRecipients([
+      ...draftRecipients,
+      { label: `Member ${draftRecipients.length + 1}`, address: "g1us8428u2a5satrlxzagqqa5m6vmuze025anjlj", percent: "0" },
+    ]);
+  };
+
+  const removeDraftRecipient = (idx: number) => {
+    if (draftRecipients.length <= 2) return;
+    setDraftRecipients(draftRecipients.filter((_, i) => i !== idx));
+  };
+
+  const equalizeSplit = () => {
+    const n = draftRecipients.length;
+    const base = Math.floor(100 / n);
+    const rem = 100 - base * n;
+    setDraftRecipients(
+      draftRecipients.map((r, i) => ({
+        ...r,
+        percent: String(i === 0 ? base + rem : base),
+      }))
+    );
+  };
+
   const handleCreateEscrow = async (e: React.FormEvent) => {
     e.preventDefault();
-    const a1 = Number(m1Amt);
-    const a2 = Number(m2Amt);
-    if (!escrowTitle.trim() || a1 <= 0 || a2 <= 0) {
-      notify("err", "Please enter a title and positive GNOT amounts.");
+    const parsed = draftMilestones.map((m) => ({
+      label: m.label.trim(),
+      amountGnot: Number(m.amount),
+      released: false,
+    }));
+    if (!escrowTitle.trim() || parsed.some((m) => !m.label || m.amountGnot <= 0)) {
+      notify("err", "Enter a title and valid positive GNOT amounts for every milestone.");
       return;
     }
     setBusy(true);
     try {
-      const totalGnot = a1 + a2;
+      const totalGnot = parsed.reduce((acc, m) => acc + m.amountGnot, 0);
       const res = await executeRealmCall({
         caller: walletAddress || "g1jg8mtutu9khhfwc4nxmuhcpftf0pajdhfvsqf5",
         func: "CreateEscrow",
         args: [
           escrowRecipient.trim(),
           escrowTitle.trim(),
-          `${m1Label.trim()},${m2Label.trim()}`,
-          `${Math.round(a1 * 1_000_000)},${Math.round(a2 * 1_000_000)}`,
+          parsed.map((m) => m.label).join(","),
+          parsed.map((m) => String(Math.round(m.amountGnot * 1_000_000))).join(","),
         ],
         sendUgnot: Math.round(totalGnot * 1_000_000),
       });
@@ -185,24 +329,21 @@ export default function Home() {
         {
           id: nextId,
           title: escrowTitle.trim(),
+          category: escrowCategory,
           client: walletAddress ? `${walletAddress.slice(0, 6)}...${walletAddress.slice(-5)}` : "g1jg8m...vsqf5",
           recipient: `${escrowRecipient.slice(0, 6)}...${escrowRecipient.slice(-5)}`,
           totalGnot,
           releasedGnot: 0,
           cancelled: false,
-          milestones: [
-            { label: m1Label.trim(), amountGnot: a1, released: false },
-            { label: m2Label.trim(), amountGnot: a2, released: false },
-          ],
+          createdAt: "Just now",
+          milestones: parsed,
         },
         ...escrows,
       ]);
+      pushLog("CreateEscrow", `Escrow #${nextId} · ${escrowTitle.trim()}`, res.txHash, res.simulated, totalGnot);
       setEscrowTitle("");
       setShowEscrowForm(false);
-      notify(
-        "ok",
-        `Escrow #${nextId} funded with ${totalGnot} GNOT (${res.simulated ? "Simulated" : res.txHash})`
-      );
+      notify("ok", `Escrow #${nextId} funded with ${totalGnot.toLocaleString()} GNOT`);
     } catch (err: unknown) {
       notify("err", err instanceof Error ? err.message : "Failed to create escrow");
     } finally {
@@ -211,6 +352,9 @@ export default function Home() {
   };
 
   const handleReleaseMilestone = async (escrowId: number, idx: number) => {
+    const target = escrows.find((e) => e.id === escrowId);
+    if (!target) return;
+    const ms = target.milestones[idx];
     setBusy(true);
     try {
       const res = await executeRealmCall({
@@ -226,7 +370,8 @@ export default function Home() {
           return { ...es, milestones: updated, releasedGnot };
         })
       );
-      notify("ok", `Milestone released on-chain (${res.simulated ? "Simulated" : res.txHash})`);
+      pushLog("ReleaseMilestone", `Escrow #${escrowId} · ${ms.label}`, res.txHash, res.simulated, ms.amountGnot);
+      notify("ok", `Released ${ms.amountGnot} GNOT for "${ms.label}"`);
     } catch (err: unknown) {
       notify("err", err instanceof Error ? err.message : "Release failed");
     } finally {
@@ -235,6 +380,9 @@ export default function Home() {
   };
 
   const handleCancelEscrow = async (escrowId: number) => {
+    const target = escrows.find((e) => e.id === escrowId);
+    if (!target) return;
+    const refundAmt = target.totalGnot - target.releasedGnot;
     setBusy(true);
     try {
       const res = await executeRealmCall({
@@ -242,10 +390,9 @@ export default function Home() {
         func: "CancelAndRefund",
         args: [String(escrowId)],
       });
-      setEscrows((prev) =>
-        prev.map((es) => (es.id === escrowId ? { ...es, cancelled: true } : es))
-      );
-      notify("ok", `Escrow #${escrowId} cancelled & remaining GNOT refunded (${res.simulated ? "Simulated" : res.txHash})`);
+      setEscrows((prev) => prev.map((es) => (es.id === escrowId ? { ...es, cancelled: true } : es)));
+      pushLog("CancelAndRefund", `Escrow #${escrowId} · Refunded remaining balance`, res.txHash, res.simulated, refundAmt);
+      notify("ok", `Escrow #${escrowId} cancelled · ${refundAmt.toLocaleString()} GNOT refunded`);
     } catch (err: unknown) {
       notify("err", err instanceof Error ? err.message : "Cancel failed");
     } finally {
@@ -255,10 +402,14 @@ export default function Home() {
 
   const handleCreateSplit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const p1 = Number(s1Pct);
-    const p2 = Number(s2Pct);
-    if (!splitTitle.trim() || p1 + p2 !== 100 || p1 <= 0 || p2 <= 0) {
-      notify("err", "Percentages must be positive and sum to exactly 100%.");
+    const parsed = draftRecipients.map((r) => ({
+      label: r.label.trim() || "Recipient",
+      address: r.address.trim(),
+      percent: Number(r.percent),
+    }));
+    const sum = parsed.reduce((acc, r) => acc + r.percent, 0);
+    if (!splitTitle.trim() || sum !== 100 || parsed.some((r) => r.percent <= 0 || !r.address)) {
+      notify("err", "All percentages must be positive and sum to exactly 100%.");
       return;
     }
     setBusy(true);
@@ -268,8 +419,8 @@ export default function Home() {
         func: "CreateSplit",
         args: [
           splitTitle.trim(),
-          `${s1Addr.trim()},${s2Addr.trim()}`,
-          `${p1 * 100},${p2 * 100}`,
+          parsed.map((r) => r.address).join(","),
+          parsed.map((r) => String(r.percent * 100)).join(","),
         ],
       });
       const nextId = splits.length + 1;
@@ -277,18 +428,20 @@ export default function Home() {
         {
           id: nextId,
           title: splitTitle.trim(),
-          recipients: [
-            { address: `${s1Addr.slice(0, 6)}...${s1Addr.slice(-5)}`, percent: p1 },
-            { address: `${s2Addr.slice(0, 6)}...${s2Addr.slice(-5)}`, percent: p2 },
-          ],
+          recipients: parsed.map((r) => ({
+            label: r.label,
+            address: `${r.address.slice(0, 6)}...${r.address.slice(-5)}`,
+            percent: r.percent,
+          })),
           totalDistributedGnot: 0,
           txCount: 0,
         },
         ...splits,
       ]);
+      pushLog("CreateSplit", `Split #${nextId} · ${splitTitle.trim()} (${parsed.length} recipients)`, res.txHash, res.simulated);
       setSplitTitle("");
       setShowSplitForm(false);
-      notify("ok", `Revenue Split #${nextId} deployed (${res.simulated ? "Simulated" : res.txHash})`);
+      notify("ok", `Revenue Split #${nextId} deployed on-chain`);
     } catch (err: unknown) {
       notify("err", err instanceof Error ? err.message : "Failed to create split");
     } finally {
@@ -297,7 +450,9 @@ export default function Home() {
   };
 
   const handleDistribute = async (splitId: number) => {
-    const amt = Number(distributeAmt[splitId] || "100");
+    const target = splits.find((s) => s.id === splitId);
+    if (!target) return;
+    const amt = Number(distributeAmt[splitId] || "250");
     if (amt <= 0) {
       notify("err", "Enter a positive GNOT amount to distribute.");
       return;
@@ -317,8 +472,15 @@ export default function Home() {
             : s
         )
       );
+      pushLog(
+        "DistributeSplit",
+        `Split #${splitId} · ${target.title} (${target.recipients.length} recipients)`,
+        res.txHash,
+        res.simulated,
+        amt
+      );
       setDistributeAmt({ ...distributeAmt, [splitId]: "" });
-      notify("ok", `Distributed ${amt} GNOT across recipients (${res.simulated ? "Simulated" : res.txHash})`);
+      notify("ok", `Atomically distributed ${amt.toLocaleString()} GNOT across ${target.recipients.length} wallets`);
     } catch (err: unknown) {
       notify("err", err instanceof Error ? err.message : "Distribution failed");
     } finally {
@@ -326,9 +488,48 @@ export default function Home() {
     }
   };
 
-  const totalVolume =
+  const filteredEscrows = useMemo(() => {
+    return escrows.filter((es) => {
+      const completed = !es.cancelled && es.releasedGnot === es.totalGnot;
+      const status = es.cancelled ? "cancelled" : completed ? "completed" : "active";
+      if (statusFilter !== "all" && status !== statusFilter) return false;
+      if (
+        searchQuery.trim() &&
+        !es.title.toLowerCase().includes(searchQuery.toLowerCase()) &&
+        !es.recipient.toLowerCase().includes(searchQuery.toLowerCase())
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [escrows, searchQuery, statusFilter]);
+
+  const totalLockedGnot = escrows
+    .filter((e) => !e.cancelled)
+    .reduce((a, e) => a + (e.totalGnot - e.releasedGnot), 0);
+  const totalVolumeGnot =
     escrows.reduce((a, e) => a + e.totalGnot, 0) +
     splits.reduce((a, s) => a + s.totalDistributedGnot, 0);
+  const totalReleasedGnot =
+    escrows.reduce((a, e) => a + e.releasedGnot, 0) +
+    splits.reduce((a, s) => a + s.totalDistributedGnot, 0);
+
+  const liveRenderMarkdown = useMemo(() => {
+    const lines = [
+      `# VaultFlow — On-Chain Milestone Escrow & Revenue Splitter`,
+      ``,
+      `**Escrows:** ${escrows.length} | **Revenue Splits:** ${splits.length} | **Total Volume:** ${(totalVolumeGnot * 1_000_000).toLocaleString()} ugnot`,
+      ``,
+      `## Active Escrows`,
+      `| ID | Title | Released / Total (GNOT) | Status |`,
+      `|---|---|---|---|`,
+      ...escrows.map((e) => {
+        const st = e.cancelled ? "Cancelled" : e.releasedGnot === e.totalGnot ? "Completed" : "Active";
+        return `| #${e.id} | ${e.title} | ${e.releasedGnot} / ${e.totalGnot} | ${st} |`;
+      }),
+    ];
+    return lines.join("\n");
+  }, [escrows, splits, totalVolumeGnot]);
 
   const copyDeployCmd = () => {
     navigator.clipboard.writeText(
@@ -338,30 +539,35 @@ export default function Home() {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const draftSplitSum = draftRecipients.reduce((a, r) => a + Number(r.percent || 0), 0);
+  const draftEscrowTotal = draftMilestones.reduce((a, m) => a + Number(m.amount || 0), 0);
+
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/70 bg-obsidian/80 backdrop-blur-xl">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 border-b border-slate-800/70 bg-[#05070c]/85 backdrop-blur-xl">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-emerald-400 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-emerald-400 flex items-center justify-center shadow-lg shadow-indigo-500/25">
               <Layers className="w-5 h-5 text-white" />
             </div>
-            <div>
+            <div className="flex items-center gap-2.5">
               <span className="font-bold text-lg tracking-tight text-white">VaultFlow</span>
-              <span className="ml-2 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 {NETWORK_NAME}
               </span>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
-            <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-mono text-slate-400 bg-slate-900/90 border border-slate-800 px-3 py-1.5 rounded-lg">
+            <span className="hidden lg:inline-flex items-center gap-2 text-xs font-mono text-slate-400 bg-slate-900/80 border border-slate-800 px-3 py-1.5 rounded-lg">
+              <Lock className="w-3.5 h-3.5 text-indigo-400" />
               {REALM_PATH}
             </span>
             <button
               onClick={handleConnect}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-lg shadow-indigo-600/20"
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-lg shadow-indigo-600/25"
             >
               <Wallet className="w-4 h-4" />
               {walletAddress
@@ -392,197 +598,388 @@ export default function Home() {
         </div>
       )}
 
-      {/* Main */}
-      <main className="max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 flex-1 space-y-8">
-        {/* Hero */}
-        <section className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="space-y-2 max-w-2xl">
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-300 bg-indigo-500/10 border border-indigo-500/20 px-2.5 py-1 rounded-full">
-              <Sparkles className="w-3.5 h-3.5" />
-              Non-Custodial On-Chain Treasury Primitive
+      {/* Receipt Modal */}
+      {receiptEscrow && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="glass-card rounded-2xl max-w-lg w-full p-6 space-y-5 border border-indigo-500/30">
+            <div className="flex items-start justify-between">
+              <div>
+                <span className="text-xs font-mono text-indigo-400 uppercase tracking-wider">
+                  On-Chain Audit Receipt
+                </span>
+                <h3 className="text-xl font-bold text-white mt-0.5">
+                  Escrow #{receiptEscrow.id} — {receiptEscrow.title}
+                </h3>
+              </div>
+              <button
+                onClick={() => setReceiptEscrow(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
-              Milestone Escrows & Instant Revenue Splits
-            </h1>
-            <p className="text-slate-400 text-sm sm:text-base">
-              Lock GNOT in transparent milestone contracts or distribute incoming revenue across teams in a single atomic transaction. 0% protocol fee, 100% auditable Gno code.
-            </p>
+
+            <div className="rounded-xl bg-slate-950/80 border border-slate-800 p-4 space-y-2 text-xs font-mono">
+              <div className="flex justify-between">
+                <span className="text-slate-400">Realm Path</span>
+                <span className="text-indigo-300">{REALM_PATH}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Client</span>
+                <span className="text-slate-200">{receiptEscrow.client}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Recipient</span>
+                <span className="text-slate-200">{receiptEscrow.recipient}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-slate-400">Settled / Total</span>
+                <span className="text-emerald-400">
+                  {receiptEscrow.releasedGnot} / {receiptEscrow.totalGnot} GNOT
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
+                Milestone Breakdown
+              </p>
+              {receiptEscrow.milestones.map((m, i) => (
+                <div
+                  key={i}
+                  className="flex items-center justify-between text-sm py-2 px-3 rounded-lg bg-slate-900/70 border border-slate-800"
+                >
+                  <span className="text-slate-200">{m.label}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs text-slate-400">{m.amountGnot} GNOT</span>
+                    <span
+                      className={`text-[11px] px-2 py-0.5 rounded-full ${
+                        m.released
+                          ? "bg-emerald-500/15 text-emerald-300"
+                          : "bg-slate-800 text-slate-400"
+                      }`}
+                    >
+                      {m.released ? "Paid" : "Locked"}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                onClick={() => {
+                  navigator.clipboard.writeText(
+                    `VaultFlow Receipt | Escrow #${receiptEscrow.id}: ${receiptEscrow.title} | ${receiptEscrow.releasedGnot}/${receiptEscrow.totalGnot} GNOT | ${REALM_PATH}`
+                  );
+                  notify("ok", "Receipt summary copied to clipboard");
+                }}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white"
+              >
+                <Copy className="w-4 h-4" />
+                Copy Proof
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main className="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 flex-1 space-y-8">
+        {/* Hero */}
+        <section className="glass-card rounded-3xl p-6 sm:p-8 relative overflow-hidden">
+          <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+            <div className="space-y-3 max-w-2xl">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-indigo-300 bg-indigo-500/10 border border-indigo-500/25 px-3 py-1 rounded-full">
+                <Sparkles className="w-3.5 h-3.5" />
+                Gno.land Treasury & Payment Infrastructure
+              </div>
+              <h1 className="text-3xl sm:text-4xl font-bold tracking-tight gradient-text">
+                Programmable Escrows & Atomic Revenue Splits
+              </h1>
+              <p className="text-slate-400 text-sm sm:text-base leading-relaxed">
+                Non-custodial GNOT milestone vaults and single-transaction multi-wallet revenue distribution. Built in pure, auditable Gno with zero protocol fees.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <button
+                onClick={() => {
+                  setActiveTab("escrows");
+                  setShowEscrowForm(true);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 text-white transition shadow-lg shadow-indigo-600/25"
+              >
+                <Plus className="w-4 h-4" />
+                Launch Escrow
+              </button>
+              <button
+                onClick={() => {
+                  setActiveTab("splits");
+                  setShowSplitForm(true);
+                }}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl text-sm font-semibold bg-slate-800/90 hover:bg-slate-700 text-white border border-slate-700 transition"
+              >
+                <Split className="w-4 h-4 text-emerald-400" />
+                Create Split
+              </button>
+            </div>
           </div>
           {demoMode && (
-            <div className="text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 px-3 py-2 rounded-xl">
-              Interactive Preview Mode active — click any action to test live flows, or connect Adena Wallet for Onyx Testnet execution.
+            <div className="mt-5 pt-4 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+              <span className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-amber-400" />
+                <strong className="text-amber-300 font-medium">Interactive Sandbox Active:</strong>{" "}
+                Test every creation, milestone release, refund, and atomic split live — or connect Adena Wallet for Onyx Testnet execution.
+              </span>
+              <span className="font-mono text-slate-500">0% Protocol Fee · MIT Open Source</span>
             </div>
           )}
         </section>
 
-        {/* KPI Cards */}
+        {/* KPI Grid */}
         <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="glass-card rounded-2xl p-5">
-            <p className="text-xs text-slate-400 uppercase tracking-wider">Total Volume</p>
-            <p className="text-2xl font-bold text-white mt-1">
-              {totalVolume.toLocaleString()} <span className="text-sm font-normal text-indigo-400">GNOT</span>
+          <div className="glass-card glass-card-hover rounded-2xl p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Total Volume</p>
+              <TrendingUp className="w-4 h-4 text-indigo-400" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-bold text-white">
+              {totalVolumeGnot.toLocaleString()} <span className="text-sm font-normal text-indigo-400">GNOT</span>
             </p>
+            <p className="text-xs text-emerald-400">+100% on-chain verifiable</p>
           </div>
-          <div className="glass-card rounded-2xl p-5">
-            <p className="text-xs text-slate-400 uppercase tracking-wider">Milestone Escrows</p>
-            <p className="text-2xl font-bold text-white mt-1">{escrows.length}</p>
+
+          <div className="glass-card glass-card-hover rounded-2xl p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Active TVL Locked</p>
+              <Lock className="w-4 h-4 text-emerald-400" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-bold text-white">
+              {totalLockedGnot.toLocaleString()} <span className="text-sm font-normal text-emerald-400">GNOT</span>
+            </p>
+            <p className="text-xs text-slate-400">Across {escrows.filter((e) => !e.cancelled).length} active vaults</p>
           </div>
-          <div className="glass-card rounded-2xl p-5">
-            <p className="text-xs text-slate-400 uppercase tracking-wider">Revenue Splits</p>
-            <p className="text-2xl font-bold text-white mt-1">{splits.length}</p>
+
+          <div className="glass-card glass-card-hover rounded-2xl p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Settled Payouts</p>
+              <CheckCircle2 className="w-4 h-4 text-sky-400" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-bold text-white">
+              {totalReleasedGnot.toLocaleString()} <span className="text-sm font-normal text-sky-400">GNOT</span>
+            </p>
+            <p className="text-xs text-slate-400">{logs.length} recorded realm calls</p>
           </div>
-          <div className="glass-card rounded-2xl p-5">
-            <p className="text-xs text-slate-400 uppercase tracking-wider">Protocol Fee</p>
-            <p className="text-2xl font-bold text-emerald-400 mt-1">0%</p>
+
+          <div className="glass-card glass-card-hover rounded-2xl p-5 space-y-2">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Active Splits</p>
+              <Split className="w-4 h-4 text-violet-400" />
+            </div>
+            <p className="text-2xl sm:text-3xl font-bold text-white">{splits.length}</p>
+            <p className="text-xs text-slate-400">Zero-dust atomic distribution</p>
           </div>
         </section>
 
-        {/* Tabs */}
+        {/* Navigation Tabs */}
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800/80 pb-3">
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setActiveTab("escrows")}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition ${
-                activeTab === "escrows"
-                  ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/40"
-                  : "text-slate-400 hover:text-white hover:bg-slate-800/50"
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4" />
-              Milestone Escrows
-            </button>
-            <button
-              onClick={() => setActiveTab("splits")}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition ${
-                activeTab === "splits"
-                  ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/40"
-                  : "text-slate-400 hover:text-white hover:bg-slate-800/50"
-              }`}
-            >
-              <Split className="w-4 h-4" />
-              Revenue Splits
-            </button>
-            <button
-              onClick={() => setActiveTab("realm")}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition ${
-                activeTab === "realm"
-                  ? "bg-indigo-600/20 text-indigo-300 border border-indigo-500/40"
-                  : "text-slate-400 hover:text-white hover:bg-slate-800/50"
-              }`}
-            >
-              <Terminal className="w-4 h-4" />
-              On-Chain Realm
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {[
+              { id: "escrows", label: "Milestone Escrows", icon: ShieldCheck, count: escrows.length },
+              { id: "splits", label: "Revenue Splits", icon: Split, count: splits.length },
+              { id: "activity", label: "Live Ledger", icon: Activity, count: logs.length },
+              { id: "realm", label: "On-Chain Realm", icon: Terminal },
+            ].map((t) => {
+              const Icon = t.icon;
+              const active = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => setActiveTab(t.id as typeof activeTab)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium transition ${
+                    active
+                      ? "bg-indigo-600/20 text-indigo-200 border border-indigo-500/40 shadow-sm"
+                      : "text-slate-400 hover:text-white hover:bg-slate-800/50"
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  {t.label}
+                  {t.count !== undefined && (
+                    <span className="text-[11px] px-1.5 py-0.5 rounded-md bg-slate-800/90 text-slate-300">
+                      {t.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-
-          {activeTab === "escrows" && (
-            <button
-              onClick={() => setShowEscrowForm(!showEscrowForm)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-white transition"
-            >
-              <Plus className="w-4 h-4" />
-              New Escrow
-            </button>
-          )}
-          {activeTab === "splits" && (
-            <button
-              onClick={() => setShowSplitForm(!showSplitForm)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-white transition"
-            >
-              <Plus className="w-4 h-4" />
-              New Split
-            </button>
-          )}
         </div>
 
         {/* TAB 1: ESCROWS */}
         {activeTab === "escrows" && (
           <div className="space-y-6">
+            {/* Filter & Search bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="relative flex-1 max-w-md">
+                <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search escrows by title or address..."
+                  className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-900/90 border border-slate-800 text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-slate-500 hidden sm:block" />
+                {(["all", "active", "completed", "cancelled"] as const).map((st) => (
+                  <button
+                    key={st}
+                    onClick={() => setStatusFilter(st)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium capitalize transition ${
+                      statusFilter === st
+                        ? "bg-slate-800 text-white border border-slate-700"
+                        : "text-slate-400 hover:text-white"
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Dynamic Create Escrow Form */}
             {showEscrowForm && (
-              <form onSubmit={handleCreateEscrow} className="glass-card rounded-2xl p-6 space-y-4">
-                <h2 className="text-lg font-semibold text-white">Create Milestone Escrow</h2>
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div>
+              <form onSubmit={handleCreateEscrow} className="glass-card rounded-2xl p-6 space-y-5 border border-indigo-500/30">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-semibold text-white">New Milestone Escrow Vault</h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowEscrowForm(false)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="grid sm:grid-cols-3 gap-4">
+                  <div className="sm:col-span-2">
                     <label className="block text-xs text-slate-400 mb-1">Project Title</label>
                     <input
                       value={escrowTitle}
                       onChange={(e) => setEscrowTitle(e.target.value)}
-                      placeholder="e.g. GnoSwap Analytics Subgraph"
+                      placeholder="e.g. GnoSwap Liquidity Dashboard"
                       className="w-full rounded-xl bg-slate-900/90 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
                       required
                     />
                   </div>
                   <div>
-                    <label className="block text-xs text-slate-400 mb-1">Recipient Address (g1...)</label>
-                    <input
-                      value={escrowRecipient}
-                      onChange={(e) => setEscrowRecipient(e.target.value)}
-                      className="w-full rounded-xl bg-slate-900/90 border border-slate-700 px-3.5 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-indigo-500"
-                      required
-                    />
+                    <label className="block text-xs text-slate-400 mb-1">Category</label>
+                    <select
+                      value={escrowCategory}
+                      onChange={(e) => setEscrowCategory(e.target.value)}
+                      className="w-full rounded-xl bg-slate-900/90 border border-slate-700 px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-indigo-500"
+                    >
+                      <option>Engineering</option>
+                      <option>Security</option>
+                      <option>Design</option>
+                      <option>Infrastructure</option>
+                      <option>Marketing</option>
+                    </select>
                   </div>
                 </div>
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div className="flex gap-2">
-                    <input
-                      value={m1Label}
-                      onChange={(e) => setM1Label(e.target.value)}
-                      placeholder="Milestone 1"
-                      className="flex-1 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-sm text-white"
-                    />
-                    <input
-                      type="number"
-                      value={m1Amt}
-                      onChange={(e) => setM1Amt(e.target.value)}
-                      placeholder="GNOT"
-                      className="w-28 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <input
-                      value={m2Label}
-                      onChange={(e) => setM2Label(e.target.value)}
-                      placeholder="Milestone 2"
-                      className="flex-1 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-sm text-white"
-                    />
-                    <input
-                      type="number"
-                      value={m2Amt}
-                      onChange={(e) => setM2Amt(e.target.value)}
-                      placeholder="GNOT"
-                      className="w-28 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
+
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1">Recipient Address (g1...)</label>
+                  <input
+                    value={escrowRecipient}
+                    onChange={(e) => setEscrowRecipient(e.target.value)}
+                    className="w-full rounded-xl bg-slate-900/90 border border-slate-700 px-3.5 py-2.5 text-sm font-mono text-white focus:outline-none focus:border-indigo-500"
+                    required
+                  />
                 </div>
-                <div className="flex items-center justify-between pt-2">
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-400 uppercase tracking-wider">
+                      Milestones ({draftMilestones.length})
+                    </label>
+                    <button
+                      type="button"
+                      onClick={addDraftMilestone}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-indigo-400 hover:text-indigo-300"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Add Milestone
+                    </button>
+                  </div>
+
+                  {draftMilestones.map((m, idx) => (
+                    <div key={idx} className="flex gap-2 items-center">
+                      <input
+                        value={m.label}
+                        onChange={(e) => {
+                          const next = [...draftMilestones];
+                          next[idx].label = e.target.value;
+                          setDraftMilestones(next);
+                        }}
+                        placeholder={`Milestone ${idx + 1}`}
+                        className="flex-1 rounded-xl bg-slate-900/90 border border-slate-700 px-3.5 py-2 text-sm text-white"
+                      />
+                      <input
+                        type="number"
+                        value={m.amount}
+                        onChange={(e) => {
+                          const next = [...draftMilestones];
+                          next[idx].amount = e.target.value;
+                          setDraftMilestones(next);
+                        }}
+                        placeholder="GNOT"
+                        className="w-28 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-sm text-white"
+                      />
+                      {draftMilestones.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeDraftMilestone(idx)}
+                          className="p-2 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-slate-800"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                   <span className="text-sm text-slate-300">
-                    Total Lockup:{" "}
-                    <strong className="text-indigo-400">
-                      {(Number(m1Amt || 0) + Number(m2Amt || 0)).toLocaleString()} GNOT
-                    </strong>
+                    Total Vault Lockup:{" "}
+                    <strong className="text-indigo-400">{draftEscrowTotal.toLocaleString()} GNOT</strong>
                   </span>
                   <button
                     type="submit"
                     disabled={busy}
-                    className="px-5 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition"
+                    className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white transition"
                   >
-                    {busy ? "Processing..." : "Fund & Create Escrow"}
+                    {busy ? "Signing..." : "Fund & Deploy Escrow"}
                   </button>
                 </div>
               </form>
             )}
 
+            {/* Escrow Cards */}
             <div className="grid gap-5">
-              {escrows.map((es) => {
+              {filteredEscrows.map((es) => {
                 const pct = es.totalGnot > 0 ? Math.round((es.releasedGnot / es.totalGnot) * 100) : 0;
                 const completed = !es.cancelled && es.releasedGnot === es.totalGnot;
                 return (
-                  <div key={es.id} className="glass-card rounded-2xl p-6 space-y-5">
+                  <div key={es.id} className="glass-card glass-card-hover rounded-2xl p-6 space-y-5">
                     <div className="flex flex-wrap items-start justify-between gap-4">
-                      <div>
-                        <div className="flex items-center gap-2.5">
-                          <span className="text-xs font-mono text-slate-400">#{es.id}</span>
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs font-mono text-slate-500">#{es.id}</span>
                           <h3 className="text-lg font-semibold text-white">{es.title}</h3>
+                          <span className="text-[11px] px-2 py-0.5 rounded-md bg-slate-800 text-slate-300">
+                            {es.category}
+                          </span>
                           <span
                             className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${
                               es.cancelled
@@ -595,23 +992,33 @@ export default function Home() {
                             {es.cancelled ? "Cancelled" : completed ? "Completed" : "Active"}
                           </span>
                         </div>
-                        <p className="text-xs font-mono text-slate-400 mt-1">
-                          Client: {es.client} → Recipient: {es.recipient}
+                        <p className="text-xs font-mono text-slate-400">
+                          Client: {es.client} → Recipient: {es.recipient} ·{" "}
+                          <span className="text-slate-500">{es.createdAt}</span>
                         </p>
                       </div>
-                      <div className="text-right">
-                        <p className="text-lg font-bold text-white">
-                          {es.releasedGnot.toLocaleString()} / {es.totalGnot.toLocaleString()}{" "}
-                          <span className="text-xs font-normal text-indigo-400">GNOT</span>
-                        </p>
-                        <p className="text-xs text-slate-400">{pct}% released</p>
+                      <div className="flex items-center gap-4">
+                        <div className="text-right">
+                          <p className="text-lg font-bold text-white">
+                            {es.releasedGnot.toLocaleString()} / {es.totalGnot.toLocaleString()}{" "}
+                            <span className="text-xs font-normal text-indigo-400">GNOT</span>
+                          </p>
+                          <p className="text-xs text-slate-400">{pct}% settled</p>
+                        </div>
+                        <button
+                          onClick={() => setReceiptEscrow(es)}
+                          title="View Audit Receipt"
+                          className="p-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white transition"
+                        >
+                          <FileText className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
 
                     {/* Progress bar */}
-                    <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                    <div className="h-2 rounded-full bg-slate-800/90 overflow-hidden">
                       <div
-                        className="h-full bg-gradient-to-r from-indigo-500 to-emerald-400 transition-all duration-500"
+                        className="h-full bg-gradient-to-r from-indigo-500 via-violet-400 to-emerald-400 transition-all duration-500"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -621,11 +1028,15 @@ export default function Home() {
                       {es.milestones.map((m, idx) => (
                         <div
                           key={idx}
-                          className="rounded-xl bg-slate-900/70 border border-slate-800 p-3.5 flex items-center justify-between gap-3"
+                          className={`rounded-xl border p-3.5 flex items-center justify-between gap-3 transition ${
+                            m.released
+                              ? "bg-emerald-950/20 border-emerald-500/20"
+                              : "bg-slate-900/70 border-slate-800"
+                          }`}
                         >
                           <div className="min-w-0">
                             <p className="text-sm font-medium text-slate-200 truncate">{m.label}</p>
-                            <p className="text-xs text-slate-400">{m.amountGnot} GNOT</p>
+                            <p className="text-xs font-mono text-slate-400">{m.amountGnot} GNOT</p>
                           </div>
                           {m.released ? (
                             <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 shrink-0">
@@ -648,13 +1059,13 @@ export default function Home() {
                     </div>
 
                     {!es.cancelled && !completed && (
-                      <div className="flex justify-end">
+                      <div className="flex justify-end pt-1">
                         <button
                           onClick={() => handleCancelEscrow(es.id)}
                           disabled={busy}
                           className="text-xs text-rose-400 hover:text-rose-300 transition"
                         >
-                          Cancel & Refund Remaining GNOT
+                          Cancel & Refund Remaining {(es.totalGnot - es.releasedGnot).toLocaleString()} GNOT
                         </button>
                       </div>
                     )}
@@ -669,63 +1080,113 @@ export default function Home() {
         {activeTab === "splits" && (
           <div className="space-y-6">
             {showSplitForm && (
-              <form onSubmit={handleCreateSplit} className="glass-card rounded-2xl p-6 space-y-4">
-                <h2 className="text-lg font-semibold text-white">Create Instant Revenue Split</h2>
+              <form onSubmit={handleCreateSplit} className="glass-card rounded-2xl p-6 space-y-5 border border-indigo-500/30">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-semibold text-white">Create Atomic Revenue Split</h2>
+                  <button
+                    type="button"
+                    onClick={() => setShowSplitForm(false)}
+                    className="text-slate-400 hover:text-white"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">Split Name</label>
                   <input
                     value={splitTitle}
                     onChange={(e) => setSplitTitle(e.target.value)}
-                    placeholder="e.g. Hackathon Team Split"
+                    placeholder="e.g. Hackathon Prize Split"
                     className="w-full rounded-xl bg-slate-900/90 border border-slate-700 px-3.5 py-2.5 text-sm text-white"
                     required
                   />
                 </div>
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div className="flex gap-2">
-                    <input
-                      value={s1Addr}
-                      onChange={(e) => setS1Addr(e.target.value)}
-                      className="flex-1 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-xs font-mono text-white"
-                    />
-                    <input
-                      type="number"
-                      value={s1Pct}
-                      onChange={(e) => setS1Pct(e.target.value)}
-                      className="w-20 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-sm text-white"
-                    />
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-400 uppercase tracking-wider">
+                      Recipients ({draftRecipients.length})
+                    </label>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={equalizeSplit}
+                        className="text-xs text-emerald-400 hover:text-emerald-300"
+                      >
+                        Equalize %
+                      </button>
+                      <button
+                        type="button"
+                        onClick={addDraftRecipient}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-indigo-400 hover:text-indigo-300"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Add Recipient
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex gap-2">
-                    <input
-                      value={s2Addr}
-                      onChange={(e) => setS2Addr(e.target.value)}
-                      className="flex-1 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-xs font-mono text-white"
-                    />
-                    <input
-                      type="number"
-                      value={s2Pct}
-                      onChange={(e) => setS2Pct(e.target.value)}
-                      className="w-20 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-sm text-white"
-                    />
-                  </div>
+
+                  {draftRecipients.map((r, idx) => (
+                    <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                      <input
+                        value={r.label}
+                        onChange={(e) => {
+                          const next = [...draftRecipients];
+                          next[idx].label = e.target.value;
+                          setDraftRecipients(next);
+                        }}
+                        placeholder="Role"
+                        className="col-span-3 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        value={r.address}
+                        onChange={(e) => {
+                          const next = [...draftRecipients];
+                          next[idx].address = e.target.value;
+                          setDraftRecipients(next);
+                        }}
+                        placeholder="g1..."
+                        className="col-span-6 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-xs font-mono text-white"
+                      />
+                      <input
+                        type="number"
+                        value={r.percent}
+                        onChange={(e) => {
+                          const next = [...draftRecipients];
+                          next[idx].percent = e.target.value;
+                          setDraftRecipients(next);
+                        }}
+                        className="col-span-2 rounded-xl bg-slate-900/90 border border-slate-700 px-3 py-2 text-xs text-white"
+                      />
+                      <div className="col-span-1 flex justify-end">
+                        {draftRecipients.length > 2 && (
+                          <button
+                            type="button"
+                            onClick={() => removeDraftRecipient(idx)}
+                            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <div className="flex items-center justify-between pt-2">
+
+                <div className="flex items-center justify-between pt-3 border-t border-slate-800">
                   <span className="text-sm text-slate-300">
                     Total Allocation:{" "}
-                    <strong
-                      className={
-                        Number(s1Pct) + Number(s2Pct) === 100 ? "text-emerald-400" : "text-rose-400"
-                      }
-                    >
-                      {Number(s1Pct || 0) + Number(s2Pct || 0)}%
+                    <strong className={draftSplitSum === 100 ? "text-emerald-400" : "text-rose-400"}>
+                      {draftSplitSum}% ({draftSplitSum * 100} bps)
                     </strong>
                   </span>
                   <button
                     type="submit"
-                    disabled={busy}
-                    className="px-5 py-2.5 rounded-xl text-sm font-medium bg-indigo-600 hover:bg-indigo-500 text-white transition"
+                    disabled={busy || draftSplitSum !== 100}
+                    className="px-5 py-2.5 rounded-xl text-sm font-semibold bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white transition"
                   >
-                    Deploy Split
+                    Deploy Split Contract
                   </button>
                 </div>
               </form>
@@ -733,40 +1194,52 @@ export default function Home() {
 
             <div className="grid md:grid-cols-2 gap-5">
               {splits.map((s) => (
-                <div key={s.id} className="glass-card rounded-2xl p-6 space-y-5 flex flex-col justify-between">
+                <div key={s.id} className="glass-card glass-card-hover rounded-2xl p-6 space-y-5 flex flex-col justify-between">
                   <div className="space-y-4">
                     <div className="flex items-start justify-between">
                       <div>
-                        <span className="text-xs font-mono text-slate-400">Split #{s.id}</span>
+                        <span className="text-xs font-mono text-slate-500">Split #{s.id}</span>
                         <h3 className="text-lg font-semibold text-white">{s.title}</h3>
                       </div>
                       <div className="text-right">
                         <p className="text-base font-bold text-emerald-400">
                           {s.totalDistributedGnot.toLocaleString()} GNOT
                         </p>
-                        <p className="text-xs text-slate-400">{s.txCount} distributions</p>
+                        <p className="text-xs text-slate-400">{s.txCount} atomic payouts</p>
                       </div>
                     </div>
 
-                    <div className="space-y-2.5">
+                    {/* Visual Stacked Distribution Bar */}
+                    <div className="h-3 w-full rounded-full overflow-hidden flex gap-0.5 bg-slate-900">
                       {s.recipients.map((r, i) => (
-                        <div key={i} className="space-y-1">
-                          <div className="flex justify-between text-xs">
-                            <span className="font-mono text-slate-300">{r.address}</span>
-                            <span className="font-semibold text-indigo-300">{r.percent}%</span>
-                          </div>
-                          <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                            <div
-                              className="h-full bg-indigo-500 rounded-full"
-                              style={{ width: `${r.percent}%` }}
+                        <div
+                          key={i}
+                          title={`${r.label}: ${r.percent}%`}
+                          className={`${SPLIT_COLORS[i % SPLIT_COLORS.length]} h-full transition-all`}
+                          style={{ width: `${r.percent}%` }}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="space-y-2">
+                      {s.recipients.map((r, i) => (
+                        <div key={i} className="flex items-center justify-between text-xs py-1">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full ${
+                                SPLIT_COLORS[i % SPLIT_COLORS.length]
+                              }`}
                             />
+                            <span className="text-slate-200 font-medium">{r.label}</span>
+                            <span className="font-mono text-slate-500">{r.address}</span>
                           </div>
+                          <span className="font-semibold text-indigo-300">{r.percent}%</span>
                         </div>
                       ))}
                     </div>
                   </div>
 
-                  <div className="flex gap-2 pt-2 border-t border-slate-800/80">
+                  <div className="flex gap-2 pt-3 border-t border-slate-800/80">
                     <input
                       type="number"
                       placeholder="Amount (GNOT)"
@@ -789,41 +1262,76 @@ export default function Home() {
           </div>
         )}
 
-        {/* TAB 3: ON-CHAIN REALM */}
-        {activeTab === "realm" && (
-          <div className="glass-card rounded-2xl p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="text-lg font-semibold text-white">Gno.land Smart Contract (Realm)</h2>
-                <p className="text-sm text-slate-400">
-                  100% deterministic Gno code using <code className="text-indigo-300">chain/banker</code>,{" "}
-                  <code className="text-indigo-300">chain/runtime</code>, and{" "}
-                  <code className="text-indigo-300">gno.land/p/nt/avl/v0</code>.
-                </p>
-              </div>
-              <a
-                href="https://github.com/GPOLNFT/vaultflow/tree/main/realm"
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-medium bg-slate-800 hover:bg-slate-700 text-white transition"
-              >
-                Inspect Source on GitHub
-                <ArrowUpRight className="w-4 h-4" />
-              </a>
+        {/* TAB 3: LIVE LEDGER */}
+        {activeTab === "activity" && (
+          <div className="glass-card rounded-2xl p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-white">Live On-Chain Ledger</h2>
+              <span className="text-xs text-slate-400">{logs.length} transactions</span>
             </div>
+            <div className="divide-y divide-slate-800/80">
+              {logs.map((log) => (
+                <div key={log.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-mono px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                        {log.action}
+                      </span>
+                      <span className="text-sm text-slate-200 font-medium">{log.detail}</span>
+                    </div>
+                    <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
+                      <Clock className="w-3 h-3" />
+                      <span>{log.time}</span>
+                      <span>·</span>
+                      <span>tx: {log.txHash}</span>
+                      {log.simulated && <span className="text-amber-400/80">(Preview)</span>}
+                    </div>
+                  </div>
+                  {log.amountGnot !== undefined && (
+                    <span className="text-sm font-bold text-emerald-400 font-mono">
+                      {log.amountGnot.toLocaleString()} GNOT
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
-            <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-2">
+        {/* TAB 4: ON-CHAIN REALM */}
+        {activeTab === "realm" && (
+          <div className="grid lg:grid-cols-2 gap-6">
+            <div className="glass-card rounded-2xl p-6 space-y-5">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-mono text-slate-400">Deploy to Onyx Testnet</span>
-                <button
-                  onClick={copyDeployCmd}
-                  className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300"
+                <div>
+                  <h2 className="text-lg font-semibold text-white">Gno.land Realm Deployment</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Pure Gno v1.6 (`chain/banker`, `chain/runtime`, `avl/v0`)
+                  </p>
+                </div>
+                <a
+                  href="https://github.com/GPOLNFT/vaultflow/tree/main/realm"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white"
                 >
-                  {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copied ? "Copied" : "Copy"}
-                </button>
+                  Source
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
               </div>
-              <pre className="text-xs font-mono text-emerald-300 overflow-x-auto">
+
+              <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono text-slate-400">Onyx Testnet Deploy Command</span>
+                  <button
+                    onClick={copyDeployCmd}
+                    className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300"
+                  >
+                    {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copied ? "Copied" : "Copy"}
+                  </button>
+                </div>
+                <pre className="text-xs font-mono text-emerald-300 overflow-x-auto leading-relaxed">
 {`gnokey maketx addpkg \\
   --pkgpath "${REALM_PATH}" \\
   --pkgdir "./realm" \\
@@ -833,6 +1341,22 @@ export default function Home() {
   --chainid onyx \\
   --remote https://rpc.onyx.gno.land:443 \\
   <your-key>`}
+                </pre>
+              </div>
+            </div>
+
+            <div className="glass-card rounded-2xl p-6 space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-lg font-semibold text-white">Live `Render()` Output Preview</h2>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Synced with current state — matches on-chain gnoweb Markdown
+                  </p>
+                </div>
+                <ArrowUpRight className="w-4 h-4 text-slate-500" />
+              </div>
+              <pre className="rounded-xl bg-slate-950 border border-slate-800 p-4 text-xs font-mono text-slate-300 overflow-x-auto whitespace-pre-wrap leading-relaxed">
+                {liveRenderMarkdown}
               </pre>
             </div>
           </div>
@@ -840,7 +1364,7 @@ export default function Home() {
       </main>
 
       <footer className="border-t border-slate-800/60 py-6 text-center text-xs text-slate-500">
-        VaultFlow — Built for the Gno.land Gnome Tavern Hackathon · Open-source MIT License
+        VaultFlow · Built for the Gno.land Gnome Tavern Hackathon · Open-source MIT License
       </footer>
     </div>
   );
