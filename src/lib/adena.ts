@@ -1,3 +1,5 @@
+import { GNOMOD_TOML, VAULTFLOW_GNO_SOURCE } from "./realmSource";
+
 export const REALM_PATH = "gno.land/r/gpolnft/vaultflow";
 export const NETWORK_NAME = "Onyx Testnet";
 export const ONYX_RPC_URL = "https://rpc.onyx.gno.land:443";
@@ -16,13 +18,7 @@ declare global {
       DoContract: (params: {
         messages: Array<{
           type: string;
-          value: {
-            caller: string;
-            send: string;
-            pkg_path: string;
-            func: string;
-            args: string[];
-          };
+          value: Record<string, unknown>;
         }>;
         gasFee?: number;
         gasWanted?: number;
@@ -38,7 +34,7 @@ export function isAdenaInstalled(): boolean {
 
 export async function connectAdena(): Promise<AdenaAccount> {
   if (!isAdenaInstalled() || !window.adena) {
-    throw new Error("Adena Wallet not detected. Switched to Interactive Preview Mode.");
+    throw new Error("Adena Wallet not detected. Install Adena extension to sign on Onyx Testnet.");
   }
   await window.adena.AddEstablish("VaultFlow");
   const res = await window.adena.GetAccount();
@@ -90,6 +86,45 @@ export async function executeRealmCall(params: {
     txHash: res.data?.hash || "confirmed-on-onyx",
     simulated: false,
   };
+}
+
+export async function deployRealmViaAdena(params: {
+  creator: string;
+  pkgPath: string;
+}): Promise<{ txHash: string }> {
+  if (!isAdenaInstalled() || !window.adena) {
+    throw new Error("Adena Wallet extension is required to deploy directly from browser.");
+  }
+
+  const gnomod = GNOMOD_TOML.replace(REALM_PATH, params.pkgPath);
+  const res = await window.adena.DoContract({
+    messages: [
+      {
+        type: "/vm.m_addpkg",
+        value: {
+          creator: params.creator,
+          package: {
+            name: "vaultflow",
+            path: params.pkgPath,
+            files: [
+              { name: "gnomod.toml", body: gnomod },
+              { name: "vaultflow.gno", body: VAULTFLOW_GNO_SOURCE },
+            ],
+          },
+          deposit: "",
+        },
+      },
+    ],
+    gasFee: 1000000,
+    gasWanted: 10000000,
+    memo: "Deploy VaultFlow v3 Realm",
+  });
+
+  if (res.status !== "success") {
+    throw new Error(res.message || "Realm deployment rejected by Adena Wallet");
+  }
+
+  return { txHash: res.data?.hash || "deployed-on-onyx" };
 }
 
 export async function queryOnyxRealmRender(realmPath = REALM_PATH): Promise<{
