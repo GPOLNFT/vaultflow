@@ -4,8 +4,9 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "sync:realm": "node scripts/verify-realm-sync.mjs --write",
     "verify:sync": "node scripts/verify-realm-sync.mjs",
-    "build": "node scripts/verify-realm-sync.mjs && next build",
+    "build": "node scripts/verify-realm-sync.mjs --write && node scripts/verify-realm-sync.mjs && next build",
     "start": "next start",
     "lint": "next lint"
   },
