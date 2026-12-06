@@ -5,6 +5,7 @@ export const ONYX_NETWORK = {
   gnowebUrl: "https://onyx.testnets.gno.land",
   faucetUrl: "https://onyx.testnets.gno.land/faucet",
   explorerUrl: "https://gnoscope.com/?network=onyx",
+  defaultRealmPath: "gno.land/r/gpolnft/vaultflow",
   denom: "ugnot",
   displayDenom: "GNOT",
   ugnotPerGnot: 1_000_000,
