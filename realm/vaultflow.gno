@@ -142,7 +142,7 @@ func CreateEscrow(
 		panic("vaultflow: total escrow amount must be positive")
 	}
 
-	sent := banker.NewBanker(banker.BankerTypeOriginSend, cur).GetCoins(cur.Address())
+	sent := cur.SentCoins()
 	funded := sent.AmountOf(Denom)
 	if funded < expectedTotal {
 		panic(ufmt.Sprintf("vaultflow: insufficient ugnot sent (got %d, need %d)", funded, expectedTotal))
@@ -440,7 +440,7 @@ func DistributeSplit(cur realm, splitID int64) int64 {
 	runtime.AssertOriginCall()
 
 	s := mustGetSplit(splitID)
-	sent := banker.NewBanker(banker.BankerTypeOriginSend, cur).GetCoins(cur.Address())
+	sent := cur.SentCoins()
 	amount := sent.AmountOf(Denom)
 	if amount <= 0 {
 		panic("vaultflow: must send positive ugnot to distribute")
