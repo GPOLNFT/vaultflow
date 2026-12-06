@@ -1,5 +1,6 @@
 export const REALM_PATH = "gno.land/r/gpolnft/vaultflow";
 export const NETWORK_NAME = "Onyx Testnet";
+export const ONYX_RPC_URL = "https://rpc.onyx.gno.land:443";
 
 export interface AdenaAccount {
   address: string;
@@ -37,7 +38,7 @@ export function isAdenaInstalled(): boolean {
 
 export async function connectAdena(): Promise<AdenaAccount> {
   if (!isAdenaInstalled() || !window.adena) {
-    throw new Error("Adena Wallet not detected. Switched to Interactive Demo Mode.");
+    throw new Error("Adena Wallet not detected. Switched to Interactive Preview Mode.");
   }
   await window.adena.AddEstablish("VaultFlow");
   const res = await window.adena.GetAccount();
@@ -55,8 +56,7 @@ export async function executeRealmCall(params: {
   memo?: string;
 }): Promise<{ txHash: string; simulated: boolean }> {
   if (!isAdenaInstalled() || !window.adena) {
-    // Graceful interactive simulation when Adena is not installed
-    await new Promise((r) => setTimeout(r, 550));
+    await new Promise((r) => setTimeout(r, 450));
     const fakeHash =
       "0x" +
       Array.from({ length: 16 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
@@ -79,7 +79,7 @@ export async function executeRealmCall(params: {
     ],
     gasFee: 1000000,
     gasWanted: 5000000,
-    memo: params.memo ?? "VaultFlow tx",
+    memo: params.memo ?? "VaultFlow v3 tx",
   });
 
   if (res.status !== "success") {
@@ -90,4 +90,36 @@ export async function executeRealmCall(params: {
     txHash: res.data?.hash || "confirmed-on-onyx",
     simulated: false,
   };
+}
+
+export async function queryOnyxRealmRender(realmPath = REALM_PATH): Promise<{
+  connected: boolean;
+  height?: string;
+  renderText?: string;
+  error?: string;
+}> {
+  try {
+    const statusRes = await fetch(`${ONYX_RPC_URL}/status`, { cache: "no-store" });
+    if (!statusRes.ok) throw new Error(`RPC HTTP ${statusRes.status}`);
+    const statusJson = await statusRes.json();
+    const height = statusJson?.result?.sync_info?.latest_block_height || "live";
+
+    const queryData = btoa(`${realmPath}:`);
+    const abciRes = await fetch(
+      `${ONYX_RPC_URL}/abci_query?path=%22vm/qrender%22&data=0x${Array.from(atob(queryData))
+        .map((c) => c.charCodeAt(0).toString(16).padStart(2, "0"))
+        .join("")}`,
+      { cache: "no-store" }
+    );
+    const abciJson = await abciRes.json();
+    const b64Val = abciJson?.result?.response?.ResponseBase?.Data;
+    const renderText = b64Val ? atob(b64Val) : undefined;
+
+    return { connected: true, height, renderText };
+  } catch (err: unknown) {
+    return {
+      connected: false,
+      error: err instanceof Error ? err.message : "Unable to reach Onyx RPC",
+    };
+  }
 }
