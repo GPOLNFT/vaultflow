@@ -5,13 +5,13 @@ export const ONYX_NETWORK = {
   gnowebUrl: "https://onyx.testnets.gno.land",
   faucetUrl: "https://onyx.testnets.gno.land/faucet",
   explorerUrl: "https://gnoscope.com/?network=onyx",
-  defaultRealmPath: "gno.land/r/gpolnft/v3/vaultflow",
+  defaultRealmPath: "gno.land/r/gpolnft/v4/vaultflow",
   denom: "ugnot",
   displayDenom: "GNOT",
   ugnotPerGnot: 1_000_000,
 } as const;
 
-export const DEFAULT_REALM_NAME = "v3/vaultflow";
+export const DEFAULT_REALM_NAME = "v4/vaultflow";
 
 export function buildUserRealmPath(address: string): string {
   return `gno.land/r/${address.trim()}/${DEFAULT_REALM_NAME}`;

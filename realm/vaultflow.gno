@@ -4,6 +4,7 @@ import (
 	"chain"
 	"chain/banker"
 	"chain/runtime"
+	"chain/runtime/unsafe"
 	"strconv"
 	"strings"
 	"time"
@@ -87,6 +88,9 @@ func CreateEscrow(
 	milestoneAmounts string,
 ) int64 {
 	runtime.AssertOriginCall()
+	if !cur.Previous().IsUserCall() {
+		panic("vaultflow: must be called directly by a user")
+	}
 
 	caller := cur.Previous().Address()
 	if !recipient.IsValid() || recipient == "" {
@@ -142,7 +146,7 @@ func CreateEscrow(
 		panic("vaultflow: total escrow amount must be positive")
 	}
 
-	sent := cur.SentCoins()
+	sent := unsafe.OriginSend()
 	funded := sent.AmountOf(Denom)
 	if funded < expectedTotal {
 		panic(ufmt.Sprintf("vaultflow: insufficient ugnot sent (got %d, need %d)", funded, expectedTotal))
@@ -438,9 +442,12 @@ func CreateSplit(cur realm, title string, recipientsCSV string, bpsCSV string) i
 
 func DistributeSplit(cur realm, splitID int64) int64 {
 	runtime.AssertOriginCall()
+	if !cur.Previous().IsUserCall() {
+		panic("vaultflow: must be called directly by a user")
+	}
 
 	s := mustGetSplit(splitID)
-	sent := cur.SentCoins()
+	sent := unsafe.OriginSend()
 	amount := sent.AmountOf(Denom)
 	if amount <= 0 {
 		panic("vaultflow: must send positive ugnot to distribute")
