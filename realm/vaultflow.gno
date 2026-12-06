@@ -13,30 +13,41 @@ import (
 )
 
 const (
-	DefaultDenom       = "ugnot"
-	MaxBps       int64 = 10000
+	Denom        = "ugnot"
+	MaxBps int64 = 10000
+)
+
+const (
+	MilestoneFunded    = "Funded"
+	MilestoneSubmitted = "Submitted"
+	MilestoneReleased  = "Released"
+	MilestoneDisputed  = "Disputed"
+	MilestoneRefunded  = "Refunded"
 )
 
 type Milestone struct {
 	Label    string
 	Amount   int64
+	Status   string
 	Released bool
 }
 
 type Escrow struct {
-	ID           int64
-	Title        string
-	TokenDenom   string
-	Client       address
-	Recipient    address
-	Arbiter      address
-	Total        int64
-	Released     int64
-	Refunded     int64
-	DeadlineUnix int64
-	Disputed     bool
-	Cancelled    bool
-	Milestones   []*Milestone
+	ID            int64
+	Title         string
+	Description   string
+	Client        address
+	Recipient     address
+	Arbiter       address
+	Total         int64
+	Released      int64
+	Refunded      int64
+	DeadlineUnix  int64
+	Disputed      bool
+	DisputeReason string
+	Resolved      bool
+	Cancelled     bool
+	Milestones    []*Milestone
 }
 
 type SplitRecipient struct {
@@ -47,7 +58,6 @@ type SplitRecipient struct {
 type RevenueSplit struct {
 	ID               int64
 	Title            string
-	TokenDenom       string
 	Creator          address
 	Recipients       []*SplitRecipient
 	TotalDistributed int64
@@ -55,11 +65,15 @@ type RevenueSplit struct {
 }
 
 var (
-	escrows          = avl.NewTree()
-	splits           = avl.NewTree()
-	nextEscrowID     int64
-	nextSplitID      int64
-	totalVolumeUgnot int64
+	escrows           = avl.NewTree()
+	splits            = avl.NewTree()
+	nextEscrowID      int64
+	nextSplitID       int64
+	totalVolumeUgnot  int64
+	totalLockedUgnot  int64
+	completedEscrows  int64
+	activeEscrows     int64
+	totalTransactions int64
 )
 
 func CreateEscrow(
@@ -67,25 +81,32 @@ func CreateEscrow(
 	recipient address,
 	arbiter address,
 	title string,
-	tokenDenom string,
+	description string,
 	deadlineDays int64,
 	milestoneLabels string,
 	milestoneAmounts string,
 ) int64 {
 	runtime.AssertOriginCall()
 
-	if !recipient.IsValid() {
+	caller := runtime.PreviousRealm().Address()
+	if !recipient.IsValid() || recipient == "" {
 		panic("vaultflow: invalid recipient address")
 	}
-	if arbiter != "" && !arbiter.IsValid() {
-		panic("vaultflow: invalid arbiter address")
+	if recipient == caller {
+		panic("vaultflow: recipient cannot be the client")
 	}
+	if arbiter != "" {
+		if !arbiter.IsValid() {
+			panic("vaultflow: invalid arbiter address")
+		}
+		if arbiter == caller || arbiter == recipient {
+			panic("vaultflow: arbiter must be an independent third party")
+		}
+	}
+
 	title = strings.TrimSpace(title)
 	if title == "" {
 		panic("vaultflow: title cannot be empty")
-	}
-	if strings.TrimSpace(tokenDenom) == "" {
-		tokenDenom = DefaultDenom
 	}
 
 	labels := strings.Split(milestoneLabels, ",")
@@ -105,17 +126,25 @@ func CreateEscrow(
 		if err != nil || amt <= 0 {
 			panic("vaultflow: milestone amount must be a positive integer")
 		}
+		if expectedTotal+amt < expectedTotal {
+			panic("vaultflow: integer overflow in total amount")
+		}
 		expectedTotal += amt
 		milestones = append(milestones, &Milestone{
 			Label:    lbl,
 			Amount:   amt,
+			Status:   MilestoneFunded,
 			Released: false,
 		})
 	}
 
+	if expectedTotal <= 0 {
+		panic("vaultflow: total escrow amount must be positive")
+	}
+
 	sent := banker.OriginSend()
-	funded := sent.AmountOf(DefaultDenom)
-	if tokenDenom == DefaultDenom && funded < expectedTotal {
+	funded := sent.AmountOf(Denom)
+	if funded < expectedTotal {
 		panic(ufmt.Sprintf("vaultflow: insufficient ugnot sent (got %d, need %d)", funded, expectedTotal))
 	}
 
@@ -124,12 +153,11 @@ func CreateEscrow(
 		deadlineUnix = time.Now().Unix() + (deadlineDays * 86400)
 	}
 
-	caller := runtime.PreviousRealm().Address()
 	nextEscrowID++
 	e := &Escrow{
 		ID:           nextEscrowID,
 		Title:        title,
-		TokenDenom:   tokenDenom,
+		Description:  strings.TrimSpace(description),
 		Client:       caller,
 		Recipient:    recipient,
 		Arbiter:      arbiter,
@@ -140,14 +168,39 @@ func CreateEscrow(
 
 	escrows.Set(formatID(e.ID), e)
 	totalVolumeUgnot += expectedTotal
+	totalLockedUgnot += expectedTotal
+	activeEscrows++
+	totalTransactions++
 
-	if tokenDenom == DefaultDenom && funded > expectedTotal {
+	if funded > expectedTotal {
 		excess := funded - expectedTotal
 		b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-		b.SendCoins(runtime.CurrentRealm().Address(), caller, chain.Coins{{Denom: DefaultDenom, Amount: excess}})
+		b.SendCoins(runtime.CurrentRealm().Address(), caller, chain.Coins{{Denom: Denom, Amount: excess}})
 	}
 
 	return e.ID
+}
+
+func SubmitMilestone(cur realm, escrowID int64, milestoneIndex int) {
+	runtime.AssertOriginCall()
+
+	e := mustGetEscrow(escrowID)
+	caller := runtime.PreviousRealm().Address()
+	if caller != e.Recipient {
+		panic("vaultflow: only recipient can submit milestone")
+	}
+	if e.Cancelled || e.Disputed || e.Resolved {
+		panic("vaultflow: escrow is closed or disputed")
+	}
+	if milestoneIndex < 0 || milestoneIndex >= len(e.Milestones) {
+		panic("vaultflow: milestone index out of range")
+	}
+	m := e.Milestones[milestoneIndex]
+	if m.Released {
+		panic("vaultflow: milestone already released")
+	}
+	m.Status = MilestoneSubmitted
+	totalTransactions++
 }
 
 func ReleaseMilestone(cur realm, escrowID int64, milestoneIndex int) {
@@ -158,8 +211,8 @@ func ReleaseMilestone(cur realm, escrowID int64, milestoneIndex int) {
 	if caller != e.Client {
 		panic("vaultflow: only the escrow client can release milestones")
 	}
-	if e.Cancelled || e.Disputed {
-		panic("vaultflow: escrow is cancelled or under dispute")
+	if e.Cancelled || e.Disputed || e.Resolved {
+		panic("vaultflow: escrow is closed or under dispute")
 	}
 	if milestoneIndex < 0 || milestoneIndex >= len(e.Milestones) {
 		panic("vaultflow: milestone index out of range")
@@ -171,15 +224,21 @@ func ReleaseMilestone(cur realm, escrowID int64, milestoneIndex int) {
 	}
 
 	m.Released = true
+	m.Status = MilestoneReleased
 	e.Released += m.Amount
+	totalLockedUgnot -= m.Amount
+	totalTransactions++
 
-	if e.TokenDenom == DefaultDenom {
-		b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-		b.SendCoins(runtime.CurrentRealm().Address(), e.Recipient, chain.Coins{{Denom: DefaultDenom, Amount: m.Amount}})
+	if e.Released == e.Total {
+		activeEscrows--
+		completedEscrows++
 	}
+
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	b.SendCoins(runtime.CurrentRealm().Address(), e.Recipient, chain.Coins{{Denom: Denom, Amount: m.Amount}})
 }
 
-func RaiseDispute(cur realm, escrowID int64) {
+func RaiseDispute(cur realm, escrowID int64, reason string) {
 	runtime.AssertOriginCall()
 
 	e := mustGetEscrow(escrowID)
@@ -190,10 +249,21 @@ func RaiseDispute(cur realm, escrowID int64) {
 	if e.Arbiter == "" {
 		panic("vaultflow: no arbiter configured for this escrow")
 	}
-	if e.Cancelled || e.Released == e.Total {
+	if e.Cancelled || e.Resolved || e.Released == e.Total {
 		panic("vaultflow: escrow already settled")
 	}
+	if e.Disputed {
+		panic("vaultflow: escrow is already disputed")
+	}
+
 	e.Disputed = true
+	e.DisputeReason = strings.TrimSpace(reason)
+	for _, m := range e.Milestones {
+		if !m.Released {
+			m.Status = MilestoneDisputed
+		}
+	}
+	totalTransactions++
 }
 
 func ResolveDispute(cur realm, escrowID int64, recipientBps int64) {
@@ -204,31 +274,48 @@ func ResolveDispute(cur realm, escrowID int64, recipientBps int64) {
 	if caller != e.Arbiter {
 		panic("vaultflow: only the assigned arbiter can resolve disputes")
 	}
-	if !e.Disputed {
-		panic("vaultflow: escrow is not in dispute")
+	if !e.Disputed || e.Resolved {
+		panic("vaultflow: escrow is not in an open dispute")
 	}
 	if recipientBps < 0 || recipientBps > MaxBps {
 		panic("vaultflow: recipientBps must be between 0 and 10000")
 	}
 
 	remaining := e.Total - e.Released
+	if remaining <= 0 {
+		panic("vaultflow: no remaining funds to resolve")
+	}
+
 	toRecipient := (remaining * recipientBps) / MaxBps
 	toClient := remaining - toRecipient
 
 	e.Disputed = false
+	e.Resolved = true
 	e.Cancelled = true
 	e.Released += toRecipient
 	e.Refunded += toClient
+	totalLockedUgnot -= remaining
+	activeEscrows--
+	totalTransactions++
 
-	if e.TokenDenom == DefaultDenom {
-		b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-		realmAddr := runtime.CurrentRealm().Address()
-		if toRecipient > 0 {
-			b.SendCoins(realmAddr, e.Recipient, chain.Coins{{Denom: DefaultDenom, Amount: toRecipient}})
+	for _, m := range e.Milestones {
+		if !m.Released {
+			if recipientBps == MaxBps {
+				m.Released = true
+				m.Status = MilestoneReleased
+			} else {
+				m.Status = MilestoneRefunded
+			}
 		}
-		if toClient > 0 {
-			b.SendCoins(realmAddr, e.Client, chain.Coins{{Denom: DefaultDenom, Amount: toClient}})
-		}
+	}
+
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	realmAddr := runtime.CurrentRealm().Address()
+	if toRecipient > 0 {
+		b.SendCoins(realmAddr, e.Recipient, chain.Coins{{Denom: Denom, Amount: toRecipient}})
+	}
+	if toClient > 0 {
+		b.SendCoins(realmAddr, e.Client, chain.Coins{{Denom: Denom, Amount: toClient}})
 	}
 }
 
@@ -243,8 +330,8 @@ func ClaimAfterDeadline(cur realm, escrowID int64) int64 {
 	if e.DeadlineUnix <= 0 || time.Now().Unix() < e.DeadlineUnix {
 		panic("vaultflow: deadline has not passed yet")
 	}
-	if e.Cancelled || e.Disputed {
-		panic("vaultflow: escrow is cancelled or disputed")
+	if e.Cancelled || e.Disputed || e.Resolved {
+		panic("vaultflow: escrow is closed or disputed")
 	}
 
 	remaining := e.Total - e.Released
@@ -253,14 +340,19 @@ func ClaimAfterDeadline(cur realm, escrowID int64) int64 {
 	}
 
 	for _, m := range e.Milestones {
-		m.Released = true
+		if !m.Released {
+			m.Released = true
+			m.Status = MilestoneReleased
+		}
 	}
 	e.Released = e.Total
+	totalLockedUgnot -= remaining
+	activeEscrows--
+	completedEscrows++
+	totalTransactions++
 
-	if e.TokenDenom == DefaultDenom {
-		b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-		b.SendCoins(runtime.CurrentRealm().Address(), e.Recipient, chain.Coins{{Denom: DefaultDenom, Amount: remaining}})
-	}
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	b.SendCoins(runtime.CurrentRealm().Address(), e.Recipient, chain.Coins{{Denom: Denom, Amount: remaining}})
 	return remaining
 }
 
@@ -272,8 +364,8 @@ func CancelAndRefund(cur realm, escrowID int64) int64 {
 	if caller != e.Client {
 		panic("vaultflow: only the escrow client can cancel")
 	}
-	if e.Cancelled || e.Disputed {
-		panic("vaultflow: escrow is cancelled or disputed")
+	if e.Cancelled || e.Disputed || e.Resolved {
+		panic("vaultflow: escrow is already closed or disputed")
 	}
 
 	remaining := e.Total - e.Released
@@ -283,23 +375,27 @@ func CancelAndRefund(cur realm, escrowID int64) int64 {
 
 	e.Cancelled = true
 	e.Refunded = remaining
+	totalLockedUgnot -= remaining
+	activeEscrows--
+	totalTransactions++
 
-	if e.TokenDenom == DefaultDenom {
-		b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
-		b.SendCoins(runtime.CurrentRealm().Address(), e.Client, chain.Coins{{Denom: DefaultDenom, Amount: remaining}})
+	for _, m := range e.Milestones {
+		if !m.Released {
+			m.Status = MilestoneRefunded
+		}
 	}
+
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	b.SendCoins(runtime.CurrentRealm().Address(), e.Client, chain.Coins{{Denom: Denom, Amount: remaining}})
 	return remaining
 }
 
-func CreateSplit(cur realm, title string, tokenDenom string, recipientsCSV string, bpsCSV string) int64 {
+func CreateSplit(cur realm, title string, recipientsCSV string, bpsCSV string) int64 {
 	runtime.AssertOriginCall()
 
 	title = strings.TrimSpace(title)
 	if title == "" {
 		panic("vaultflow: split title cannot be empty")
-	}
-	if strings.TrimSpace(tokenDenom) == "" {
-		tokenDenom = DefaultDenom
 	}
 
 	addrStrs := strings.Split(recipientsCSV, ",")
@@ -312,7 +408,7 @@ func CreateSplit(cur realm, title string, tokenDenom string, recipientsCSV strin
 	var sumBps int64
 	for i := range addrStrs {
 		a := address(strings.TrimSpace(addrStrs[i]))
-		if !a.IsValid() {
+		if !a.IsValid() || a == "" {
 			panic("vaultflow: invalid recipient address in split")
 		}
 		bps, err := strconv.ParseInt(strings.TrimSpace(bpsStrs[i]), 10, 64)
@@ -332,11 +428,11 @@ func CreateSplit(cur realm, title string, tokenDenom string, recipientsCSV strin
 	s := &RevenueSplit{
 		ID:         nextSplitID,
 		Title:      title,
-		TokenDenom: tokenDenom,
 		Creator:    caller,
 		Recipients: recs,
 	}
 	splits.Set(formatID(s.ID), s)
+	totalTransactions++
 	return s.ID
 }
 
@@ -345,7 +441,7 @@ func DistributeSplit(cur realm, splitID int64) int64 {
 
 	s := mustGetSplit(splitID)
 	sent := banker.OriginSend()
-	amount := sent.AmountOf(DefaultDenom)
+	amount := sent.AmountOf(Denom)
 	if amount <= 0 {
 		panic("vaultflow: must send positive ugnot to distribute")
 	}
@@ -367,43 +463,47 @@ func DistributeSplit(cur realm, splitID int64) int64 {
 
 	for i, r := range s.Recipients {
 		if payouts[i] > 0 {
-			b.SendCoins(realmAddr, r.Address, chain.Coins{{Denom: DefaultDenom, Amount: payouts[i]}})
+			b.SendCoins(realmAddr, r.Address, chain.Coins{{Denom: Denom, Amount: payouts[i]}})
 		}
 	}
 
 	s.TotalDistributed += amount
 	s.TxCount++
 	totalVolumeUgnot += amount
+	totalTransactions++
 	return amount
 }
 
 func GetStats() string {
-	return ufmt.Sprintf("escrows=%d,splits=%d,volume_ugnot=%d", nextEscrowID, nextSplitID, totalVolumeUgnot)
+	return ufmt.Sprintf(
+		"escrows=%d|active=%d|completed=%d|splits=%d|volume_ugnot=%d|locked_ugnot=%d|txs=%d",
+		nextEscrowID, activeEscrows, completedEscrows, nextSplitID, totalVolumeUgnot, totalLockedUgnot, totalTransactions,
+	)
 }
 
 func Render(path string) string {
 	var sb strings.Builder
-	sb.WriteString("# VaultFlow v3 — Escrow, Arbiter & Revenue Splitter\n\n")
-	sb.WriteString(ufmt.Sprintf("**Escrows:** %d | **Revenue Splits:** %d | **Total Volume:** %d ugnot\n\n", nextEscrowID, nextSplitID, totalVolumeUgnot))
+	sb.WriteString("# VaultFlow 2.0 — On-Chain Escrow & Revenue Splitter (GNOT)\n\n")
+	sb.WriteString(ufmt.Sprintf("STATS:%s\n\n", GetStats()))
 
-	sb.WriteString("## Active Escrows\n\n")
+	sb.WriteString("## Escrows\n\n")
 	if escrows.Size() == 0 {
 		sb.WriteString("_No escrows created yet._\n\n")
 	} else {
-		sb.WriteString("| ID | Title | Token | Released / Total | Arbiter | Status |\n")
-		sb.WriteString("|---|---|---|---|---|---|\n")
+		sb.WriteString("| ID | Title | Client | Recipient | Arbiter | Released / Total (ugnot) | Status |\n")
+		sb.WriteString("|---|---|---|---|---|---|---|\n")
 		escrows.Iterate("", "", func(key string, value any) bool {
 			e := value.(*Escrow)
 			status := "Active"
 			if e.Disputed {
 				status = "Disputed"
 			} else if e.Cancelled {
-				status = "Cancelled"
+				status = "Refunded"
 			} else if e.Released == e.Total {
 				status = "Completed"
 			}
-			sb.WriteString(ufmt.Sprintf("| #%d | %s | %s | %d / %d | `%s` | %s |\n",
-				e.ID, e.Title, e.TokenDenom, e.Released, e.Total, e.Arbiter, status))
+			sb.WriteString(ufmt.Sprintf("| #%d | %s | `%s` | `%s` | `%s` | %d / %d | %s |\n",
+				e.ID, e.Title, e.Client, e.Recipient, e.Arbiter, e.Released, e.Total, status))
 			return false
 		})
 		sb.WriteString("\n")
@@ -413,12 +513,12 @@ func Render(path string) string {
 	if splits.Size() == 0 {
 		sb.WriteString("_No revenue splits created yet._\n")
 	} else {
-		sb.WriteString("| ID | Title | Token | Recipients | Distributed |\n")
+		sb.WriteString("| ID | Title | Recipients | Distributed (ugnot) | Tx Count |\n")
 		sb.WriteString("|---|---|---|---|---|\n")
 		splits.Iterate("", "", func(key string, value any) bool {
 			s := value.(*RevenueSplit)
-			sb.WriteString(ufmt.Sprintf("| #%d | %s | %s | %d | %d |\n",
-				s.ID, s.Title, s.TokenDenom, len(s.Recipients), s.TotalDistributed))
+			sb.WriteString(ufmt.Sprintf("| #%d | %s | %d | %d | %d |\n",
+				s.ID, s.Title, len(s.Recipients), s.TotalDistributed, s.TxCount))
 			return false
 		})
 	}
