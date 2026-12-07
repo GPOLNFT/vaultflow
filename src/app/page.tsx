@@ -23,7 +23,6 @@ import {
   Trash2,
   Plus,
   Send,
-  Clock,
   Copy,
   Check,
 } from "lucide-react";
@@ -32,7 +31,6 @@ import {
   deployRealmViaAdena,
   executeRealmCall,
   EXPECTED_CHAIN_ID,
-  isAdenaInstalled,
   parseUgnotBalance,
   queryOnyxRealmRender,
   REALM_PATH,
@@ -43,6 +41,7 @@ import {
   getTxExplorerUrl,
   ONYX_NETWORK,
 } from "@/lib/network";
+import { loadTxHistory, saveTxHistory, type StoredTxRecord } from "@/lib/txStorage";
 
 type NavKey =
   | "dashboard"
@@ -82,16 +81,7 @@ interface ParsedSplit {
   txCount: number;
 }
 
-interface TxRecord {
-  id: string;
-  action: string;
-  detail: string;
-  amountGnot?: string;
-  txHash: string;
-  status: "Pending" | "Confirmed" | "Failed";
-  blockHeight?: string;
-  time: string;
-}
+type TxRecord = StoredTxRecord;
 
 function VaultFlowLogo() {
   return (
@@ -209,11 +199,11 @@ export default function Home() {
   const [arbiter, setArbiter] = useState("");
   const [deadlineDays, setDeadlineDays] = useState("14");
   const [milestones, setMilestones] = useState([
-    { label: "Milestone 1", amountGnot: "1" },
-    { label: "Milestone 2", amountGnot: "1" },
+    { label: "Milestone 1", amountGnot: "0.1" },
+    { label: "Milestone 2", amountGnot: "0.1" },
   ]);
 
-  // Escrow filter & dispute modal state
+  // Escrow filter & dispute state
   const [escrowFilter, setEscrowFilter] = useState<"All" | "Active" | "Completed" | "Disputed" | "Refunded">("All");
   const [disputeReason, setDisputeReason] = useState("");
   const [arbiterPct, setArbiterPct] = useState<number>(50);
@@ -225,6 +215,10 @@ export default function Home() {
     { address: "", percent: "50" },
   ]);
   const [distributeAmtGnot, setDistributeAmtGnot] = useState<Record<number, string>>({});
+
+  useEffect(() => {
+    setTxs(loadTxHistory());
+  }, []);
 
   const notify = (type: "ok" | "err", msg: string) => {
     setToast({ type, msg });
@@ -249,7 +243,11 @@ export default function Home() {
   const wrongNetwork = Boolean(walletAddress && walletChainId && walletChainId !== EXPECTED_CHAIN_ID);
 
   const addTxRecord = (rec: TxRecord) => {
-    setTxs((prev) => [rec, ...prev]);
+    setTxs((prev) => {
+      const next = [rec, ...prev.filter((item) => item.txHash !== rec.txHash)];
+      saveTxHistory(next);
+      return next;
+    });
   };
 
   const handleConnect = async () => {
@@ -361,11 +359,7 @@ export default function Home() {
     }
   };
 
-  const handleEscrowAction = async (
-    func: string,
-    args: string[],
-    detail: string
-  ) => {
+  const handleEscrowAction = async (func: string, args: string[], detail: string) => {
     setBusy(true);
     try {
       const caller = requireWallet();
@@ -475,6 +469,8 @@ export default function Home() {
   const draftTotalGnot = milestones.reduce((a, m) => a + Number(m.amountGnot || 0), 0);
   const splitSum = splitRecipients.reduce((a, r) => a + Number(r.percent || 0), 0);
 
+  const cliSnippet = `gnokey maketx addpkg \\\n  --pkgpath "${realmPath}" \\\n  --pkgdir "./realm" \\\n  --chainid ${EXPECTED_CHAIN_ID} \\\n  --remote ${ONYX_NETWORK.rpcUrl} <key>`;
+
   const navItems: { id: NavKey; label: string; sub: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: "dashboard", label: "Dashboard", sub: "On-chain overview", icon: LayoutDashboard },
     { id: "create", label: "Create Escrow", sub: "Lock GNOT milestones", icon: PlusCircle },
@@ -487,7 +483,6 @@ export default function Home() {
 
   return (
     <div className="min-h-screen flex bg-[#050814] text-slate-100">
-      {/* Left Sidebar (Bridgeport-inspired Institutional Fintech Navigation) */}
       <aside className="hidden lg:flex w-72 flex-col justify-between border-r border-slate-800/80 bg-[#070b18] p-5 shrink-0">
         <div className="space-y-6">
           <button
@@ -546,9 +541,7 @@ export default function Home() {
         </div>
       </aside>
 
-      {/* Right Main Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Bar */}
         <header className="sticky top-0 z-20 h-16 border-b border-slate-800/80 bg-[#050814]/90 backdrop-blur-xl px-4 sm:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button onClick={() => setNav("dashboard")} className="lg:hidden flex items-center gap-2">
@@ -603,7 +596,6 @@ export default function Home() {
           </div>
         </header>
 
-        {/* Mobile Nav */}
         <div className="lg:hidden flex overflow-x-auto gap-2 px-4 py-2.5 border-b border-slate-800/80 bg-[#070b18]">
           {navItems.map((item) => (
             <button
@@ -618,7 +610,6 @@ export default function Home() {
           ))}
         </div>
 
-        {/* Wrong Network Warning Banner */}
         {wrongNetwork && (
           <div className="mx-4 sm:mx-8 mt-4 rounded-xl bg-amber-950/70 border border-amber-500/50 px-4 py-3 flex items-center gap-3 text-sm text-amber-200">
             <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
@@ -629,7 +620,6 @@ export default function Home() {
           </div>
         )}
 
-        {/* Toast */}
         {toast && (
           <div className="fixed bottom-5 right-5 z-50 max-w-md">
             <div
@@ -649,9 +639,7 @@ export default function Home() {
           </div>
         )}
 
-        {/* Content */}
         <main className="p-4 sm:p-8 max-w-6xl w-full mx-auto space-y-6">
-          {/* DASHBOARD */}
           {nav === "dashboard" && (
             <div className="space-y-6">
               <div className="rounded-2xl bg-gradient-to-r from-indigo-950/70 via-slate-900/90 to-slate-900/90 border border-indigo-500/30 p-6 flex flex-wrap items-center justify-between gap-4">
@@ -680,7 +668,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Real On-Chain KPI Cards */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="rounded-2xl bg-[#0b1022] border border-indigo-500/25 p-5 space-y-2">
                   <div className="flex items-center justify-between text-xs text-slate-400">
@@ -727,7 +714,6 @@ export default function Home() {
                 </div>
               </div>
 
-              {/* Recent Real Transactions */}
               <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-base font-bold text-white">Recent Verified Transactions</h3>
@@ -737,31 +723,29 @@ export default function Home() {
                 </div>
                 {txs.length === 0 ? (
                   <p className="text-sm text-slate-500 py-4">
-                    Henüz bu oturumda gönderilmiş gerçek blockchain işlemi yok. Adena Wallet bağlayıp ilk işleminizi oluşturabilirsiniz.
+                    Henüz bu tarayıcıda kaydedilmiş imzalı işlem yok. Adena Wallet ile bir işlem onayladığınızda burada kalıcı olarak listelenir.
                   </p>
                 ) : (
-                  <div className="divide-y divide-slate-800/80">
+                  <div className="space-y-2.5">
                     {txs.slice(0, 5).map((tx) => (
-                      <div key={tx.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+                      <div
+                        key={tx.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-900/70 border border-slate-800 px-4 py-3 text-sm"
+                      >
                         <div>
-                          <span className="text-xs font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 mr-2">
-                            {tx.action}
-                          </span>
-                          <span className="text-slate-200">{tx.detail}</span>
+                          <div className="font-semibold text-white">
+                            {tx.action} <span className="text-slate-400 font-normal">· {tx.detail}</span>
+                          </div>
+                          <div className="text-xs text-slate-500 font-mono">{tx.txHash}</div>
                         </div>
-                        <div className="flex items-center gap-3 text-xs font-mono">
-                          <span className={tx.status === "Confirmed" ? "text-emerald-400" : "text-amber-400"}>
-                            {tx.status}
-                          </span>
-                          <a
-                            href={getTxExplorerUrl(tx.txHash)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 text-sky-400 hover:underline"
-                          >
-                            {tx.txHash.slice(0, 10)}... <ExternalLink className="w-3 h-3" />
-                          </a>
-                        </div>
+                        <a
+                          href={getTxExplorerUrl(tx.txHash)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300"
+                        >
+                          gnoscan.io <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
                       </div>
                     ))}
                   </div>
@@ -770,7 +754,6 @@ export default function Home() {
             </div>
           )}
 
-          {/* CREATE ESCROW */}
           {nav === "create" && (
             <form onSubmit={handleCreateEscrow} className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-5">
               <div>
@@ -781,8 +764,8 @@ export default function Home() {
               </div>
 
               <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Project Title *</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400">Project Title *</label>
                   <input
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
@@ -791,11 +774,11 @@ export default function Home() {
                     required
                   />
                 </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Deadline (Days)</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400">Deadline (Days)</label>
                   <input
                     type="number"
-                    min={1}
+                    min="1"
                     value={deadlineDays}
                     onChange={(e) => setDeadlineDays(e.target.value)}
                     className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white"
@@ -803,8 +786,8 @@ export default function Home() {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs text-slate-400 mb-1">Project Description</label>
+              <div className="space-y-1.5">
+                <label className="text-xs text-slate-400">Project Description</label>
                 <input
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
@@ -814,69 +797,63 @@ export default function Home() {
               </div>
 
               <div className="grid sm:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Freelancer Address (g1...) *</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400">Freelancer Address (g1...) *</label>
                   <input
                     value={recipient}
                     onChange={(e) => setRecipient(e.target.value)}
                     placeholder="g1..."
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-xs font-mono text-white"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-mono text-white"
                     required
                   />
                 </div>
-                <div>
-                  <label className="block text-xs text-slate-400 mb-1">Optional Arbiter Address (g1...)</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400">Optional Arbiter Address (g1...)</label>
                   <input
                     value={arbiter}
                     onChange={(e) => setArbiter(e.target.value)}
                     placeholder="g1... (independent 3rd party)"
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-xs font-mono text-white"
+                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm font-mono text-white"
                   />
                 </div>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-slate-400 uppercase">Milestones (GNOT)</span>
+                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">Milestones (GNOT)</span>
                   <button
                     type="button"
-                    onClick={() =>
-                      setMilestones([...milestones, { label: `Milestone ${milestones.length + 1}`, amountGnot: "1" }])
-                    }
+                    onClick={() => setMilestones((m) => [...m, { label: `Milestone ${m.length + 1}`, amountGnot: "0.1" }])}
                     className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300"
                   >
                     <Plus className="w-3.5 h-3.5" /> Add Milestone
                   </button>
                 </div>
-                {milestones.map((m, i) => (
-                  <div key={i} className="flex gap-2">
+                {milestones.map((m, idx) => (
+                  <div key={idx} className="flex gap-3">
                     <input
                       value={m.label}
-                      onChange={(e) => {
-                        const next = [...milestones];
-                        next[i].label = e.target.value;
-                        setMilestones(next);
-                      }}
-                      className="flex-1 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white"
-                      required
+                      onChange={(e) =>
+                        setMilestones((prev) => prev.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)))
+                      }
+                      className="flex-1 rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2 text-sm text-white"
                     />
                     <input
                       type="number"
-                      step="0.000001"
-                      min="0.000001"
+                      step="0.01"
+                      min="0.001"
                       value={m.amountGnot}
-                      onChange={(e) => {
-                        const next = [...milestones];
-                        next[i].amountGnot = e.target.value;
-                        setMilestones(next);
-                      }}
-                      className="w-32 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white"
-                      required
+                      onChange={(e) =>
+                        setMilestones((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, amountGnot: e.target.value } : x))
+                        )
+                      }
+                      className="w-28 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white"
                     />
                     {milestones.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => setMilestones(milestones.filter((_, idx) => idx !== i))}
+                        onClick={() => setMilestones((prev) => prev.filter((_, i) => i !== idx))}
                         className="p-2 text-slate-500 hover:text-rose-400"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -886,14 +863,14 @@ export default function Home() {
                 ))}
               </div>
 
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-slate-800">
-                <div className="text-sm text-slate-300">
-                  Total Lockup: <strong className="text-indigo-400">{draftTotalGnot} GNOT</strong>
+              <div className="flex items-center justify-between pt-2">
+                <div className="text-sm text-slate-400">
+                  Total Lockup: <span className="font-bold text-indigo-300">{draftTotalGnot.toFixed(4)} GNOT</span>
                 </div>
                 <button
                   type="submit"
-                  disabled={busy || !walletAddress}
-                  className="btn-primary px-6 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-40"
+                  disabled={busy}
+                  className="btn-primary px-5 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50"
                 >
                   {busy ? "Signing in Adena..." : "Lock GNOT & Create Escrow"}
                 </button>
@@ -901,16 +878,15 @@ export default function Home() {
             </form>
           )}
 
-          {/* MY ESCROWS */}
           {nav === "escrows" && (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-2">
                   {(["All", "Active", "Completed", "Disputed", "Refunded"] as const).map((f) => (
                     <button
                       key={f}
                       onClick={() => setEscrowFilter(f)}
-                      className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold ${
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
                         escrowFilter === f ? "bg-indigo-600 text-white" : "bg-slate-900 text-slate-400"
                       }`}
                     >
@@ -920,40 +896,35 @@ export default function Home() {
                 </div>
                 <button
                   onClick={() => syncChain()}
-                  className="text-xs text-sky-400 hover:underline inline-flex items-center gap-1"
+                  className="inline-flex items-center gap-1.5 text-xs text-sky-400 hover:text-sky-300"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Refresh from Onyx
                 </button>
               </div>
 
               {filteredEscrows.length === 0 ? (
-                <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-8 text-center space-y-2">
-                  <p className="text-slate-300 font-semibold">Bu filtrede zincir üzerinde kayıtlı escrow bulunamadı.</p>
-                  <p className="text-xs text-slate-500">
-                    Önce Documentation sekmesinden Realm&apos;inizi deploy edin ve Create Escrow ile gerçek GNOT kilitleyin.
-                  </p>
+                <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-8 text-center text-sm text-slate-500">
+                  Bu filtrede zincir üstü escrow bulunamadı.
                 </div>
               ) : (
-                <div className="grid gap-4">
+                <div className="space-y-3">
                   {filteredEscrows.map((e) => (
-                    <div key={e.id} className="rounded-2xl bg-[#0b1022] border border-slate-800 p-5 space-y-4">
+                    <div key={e.id} className="rounded-2xl bg-[#0b1022] border border-slate-800 p-5 space-y-3">
                       <div className="flex flex-wrap items-start justify-between gap-4">
                         <div>
                           <div className="flex items-center gap-2">
                             <span className="text-xs font-mono text-slate-500">#{e.id}</span>
-                            <h3 className="text-lg font-bold text-white">{e.title}</h3>
-                            <span className="text-xs px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300">
+                            <h3 className="text-base font-bold text-white">{e.title}</h3>
+                            <span className="px-2 py-0.5 rounded-full text-[11px] bg-indigo-500/20 text-indigo-300">
                               {e.status}
                             </span>
                           </div>
-                          <div className="text-xs font-mono text-slate-400 mt-1 space-x-3">
-                            <span>Client: {e.client}</span>
-                            <span>Recipient: {e.recipient}</span>
-                            {e.arbiter && <span>Arbiter: {e.arbiter}</span>}
+                          <div className="text-xs font-mono text-slate-500 mt-1">
+                            Client: {e.client} · Recipient: {e.recipient}
                           </div>
                         </div>
-                        <div className="text-right font-mono">
-                          <div className="text-base font-bold text-white">
+                        <div className="text-right">
+                          <div className="text-base font-bold text-white font-mono">
                             {formatGnotFromUgnot(e.releasedUgnot)} / {formatGnotFromUgnot(e.totalUgnot)} GNOT
                           </div>
                           <div className="text-[11px] text-slate-500">Released / Total</div>
@@ -961,31 +932,35 @@ export default function Home() {
                       </div>
 
                       {e.status === "Active" && (
-                        <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-800/80">
+                        <div className="flex flex-wrap gap-2 pt-1">
                           <button
-                            onClick={() => handleEscrowAction("ReleaseMilestone", [String(e.id), "0"], `Release Escrow #${e.id} M0`)}
-                            disabled={busy || !walletAddress}
-                            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white disabled:opacity-40"
+                            disabled={busy}
+                            onClick={() =>
+                              handleEscrowAction("ReleaseMilestone", [String(e.id), "0"], `Release #${e.id} M1`)
+                            }
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-600/30"
                           >
                             Release Milestone #1
                           </button>
                           <button
+                            disabled={busy}
                             onClick={() =>
                               handleEscrowAction(
                                 "RaiseDispute",
                                 [String(e.id), disputeReason || "Dispute raised via VaultFlow"],
-                                `RaiseDispute Escrow #${e.id}`
+                                `Dispute #${e.id}`
                               )
                             }
-                            disabled={busy || !walletAddress}
-                            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 border border-amber-500/40 text-amber-300 disabled:opacity-40"
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600/20 border border-amber-500/40 text-amber-300 hover:bg-amber-600/30"
                           >
                             Raise Dispute
                           </button>
                           <button
-                            onClick={() => handleEscrowAction("CancelAndRefund", [String(e.id)], `Cancel & Refund Escrow #${e.id}`)}
-                            disabled={busy || !walletAddress}
-                            className="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/20 border border-rose-500/40 text-rose-300 disabled:opacity-40"
+                            disabled={busy}
+                            onClick={() =>
+                              handleEscrowAction("CancelAndRefund", [String(e.id)], `Cancel & Refund #${e.id}`)
+                            }
+                            className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600/20 border border-rose-500/40 text-rose-300 hover:bg-rose-600/30"
                           >
                             Cancel & Refund
                           </button>
@@ -998,88 +973,82 @@ export default function Home() {
             </div>
           )}
 
-          {/* REVENUE SPLITS */}
           {nav === "splits" && (
             <div className="space-y-6">
               <form onSubmit={handleCreateSplit} className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
-                <h2 className="text-lg font-bold text-white">Create Atomic GNOT Revenue Split</h2>
+                <h2 className="text-lg font-bold text-white">Create Atomic Revenue Split</h2>
                 <input
                   value={splitTitle}
                   onChange={(e) => setSplitTitle(e.target.value)}
-                  placeholder="Split Title (e.g. Agency Payout)"
+                  placeholder="Split Title (e.g. Core Team Treasury)"
                   className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 text-sm text-white"
                   required
                 />
-                <div className="space-y-2">
-                  {splitRecipients.map((r, i) => (
-                    <div key={i} className="flex gap-2">
-                      <input
-                        value={r.address}
-                        onChange={(e) => {
-                          const next = [...splitRecipients];
-                          next[i].address = e.target.value;
-                          setSplitRecipients(next);
-                        }}
-                        placeholder="g1... recipient address"
-                        className="flex-1 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-xs font-mono text-white"
-                        required
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        max={99}
-                        value={r.percent}
-                        onChange={(e) => {
-                          const next = [...splitRecipients];
-                          next[i].percent = e.target.value;
-                          setSplitRecipients(next);
-                        }}
-                        className="w-24 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white"
-                        required
-                      />
-                    </div>
-                  ))}
-                </div>
-                <div className="flex items-center justify-between pt-2">
-                  <span className="text-xs text-slate-400">
-                    Total: <strong className={splitSum === 100 ? "text-emerald-400" : "text-rose-400"}>{splitSum}%</strong>
+                {splitRecipients.map((r, idx) => (
+                  <div key={idx} className="flex gap-3">
+                    <input
+                      value={r.address}
+                      onChange={(e) =>
+                        setSplitRecipients((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, address: e.target.value } : x))
+                        )
+                      }
+                      placeholder="g1... recipient address"
+                      className="flex-1 rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2 text-sm font-mono text-white"
+                      required
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      max="99"
+                      value={r.percent}
+                      onChange={(e) =>
+                        setSplitRecipients((prev) =>
+                          prev.map((x, i) => (i === idx ? { ...x, percent: e.target.value } : x))
+                        )
+                      }
+                      className="w-24 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white"
+                    />
+                  </div>
+                ))}
+                <div className="flex items-center justify-between">
+                  <span className={`text-xs ${splitSum === 100 ? "text-emerald-400" : "text-rose-400"}`}>
+                    Total: {splitSum}% (must equal 100%)
                   </span>
                   <button
                     type="submit"
-                    disabled={busy || !walletAddress || splitSum !== 100}
-                    className="btn-primary px-5 py-2 rounded-xl text-sm font-semibold text-white disabled:opacity-40"
+                    disabled={busy || splitSum !== 100}
+                    className="btn-primary px-4 py-2 rounded-xl text-sm font-semibold text-white disabled:opacity-50"
                   >
-                    Create Split On-Chain
+                    Create Split
                   </button>
                 </div>
               </form>
 
-              <div className="grid md:grid-cols-2 gap-4">
+              <div className="space-y-3">
                 {parsed.splits.map((s) => (
-                  <div key={s.id} className="rounded-2xl bg-[#0b1022] border border-slate-800 p-5 space-y-4">
-                    <div className="flex justify-between">
-                      <div>
-                        <span className="text-xs font-mono text-slate-500">Split #{s.id}</span>
-                        <h3 className="text-base font-bold text-white">{s.title}</h3>
+                  <div key={s.id} className="rounded-2xl bg-[#0b1022] border border-slate-800 p-5 flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <div className="font-bold text-white">
+                        #{s.id} {s.title}
                       </div>
-                      <div className="text-right font-mono text-xs">
-                        <div className="text-emerald-400 font-bold">{formatGnotFromUgnot(s.distributedUgnot)} GNOT</div>
-                        <div className="text-slate-500">{s.txCount} payouts</div>
+                      <div className="text-xs text-slate-400">
+                        {s.recipientCount} recipients · Distributed: {formatGnotFromUgnot(s.distributedUgnot)} GNOT ({s.txCount} txs)
                       </div>
                     </div>
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-2">
                       <input
                         type="number"
-                        step="0.000001"
-                        placeholder="Amount (GNOT)"
+                        step="0.01"
+                        placeholder="GNOT"
                         value={distributeAmtGnot[s.id] || ""}
-                        onChange={(e) => setDistributeAmtGnot({ ...distributeAmtGnot, [s.id]: e.target.value })}
-                        className="flex-1 rounded-xl bg-slate-950 border border-slate-800 px-3 py-2 text-sm text-white"
+                        onChange={(e) => setDistributeAmtGnot((p) => ({ ...p, [s.id]: e.target.value }))}
+                        className="w-24 rounded-lg bg-slate-950 border border-slate-800 px-2.5 py-1.5 text-xs text-white"
                       />
                       <button
+                        disabled={busy}
                         onClick={() => handleDistributeSplit(s.id)}
-                        disabled={busy || !walletAddress}
-                        className="btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white disabled:opacity-40"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white"
                       >
                         <Send className="w-3.5 h-3.5" /> Distribute
                       </button>
@@ -1090,125 +1059,143 @@ export default function Home() {
             </div>
           )}
 
-          {/* DISPUTES */}
           {nav === "disputes" && (
-            <div className="space-y-4">
-              <div className="rounded-2xl bg-[#0b1022] border border-amber-500/30 p-6 space-y-2">
-                <h2 className="text-lg font-bold text-white">Arbiter Dispute Resolution</h2>
-                <p className="text-xs text-slate-400">
-                  Yalnızca escrow oluşturulurken atanmış bağımsız hakem adresi anlaşmazlığı tek seferlik olarak karara bağlayabilir.
-                </p>
-                <div className="pt-2">
-                  <label className="block text-xs text-slate-400 mb-1">Dispute Reason (when raising a new dispute)</label>
-                  <input
-                    value={disputeReason}
-                    onChange={(e) => setDisputeReason(e.target.value)}
-                    placeholder="Explain the dispute reason..."
-                    className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2 text-sm text-white"
-                  />
-                </div>
-              </div>
-
+            <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
+              <h2 className="text-lg font-bold text-white">Arbiter Dispute Resolution</h2>
+              <input
+                value={disputeReason}
+                onChange={(e) => setDisputeReason(e.target.value)}
+                placeholder="Default dispute reason (used when raising a dispute)"
+                className="w-full rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2 text-sm text-white"
+              />
               {disputedEscrows.length === 0 ? (
-                <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-8 text-center text-sm text-slate-400">
-                  Açık anlaşmazlık (Disputed) durumunda escrow bulunmuyor.
-                </div>
+                <p className="text-sm text-slate-500">Şu anda açık anlaşmazlık (dispute) bulunmuyor.</p>
               ) : (
                 disputedEscrows.map((e) => (
-                  <div key={e.id} className="rounded-2xl bg-[#0b1022] border border-amber-500/40 p-5 space-y-4">
-                    <div className="flex justify-between">
-                      <h3 className="font-bold text-white">Escrow #{e.id} — {e.title}</h3>
-                      <span className="text-xs font-mono text-amber-300">Arbiter: {e.arbiter}</span>
+                  <div key={e.id} className="rounded-xl bg-slate-900/70 border border-amber-500/30 p-4 space-y-3">
+                    <div className="font-semibold text-white">
+                      #{e.id} {e.title} · Arbiter: <span className="font-mono text-xs">{e.arbiter}</span>
                     </div>
-                    <div className="space-y-1">
+                    <div className="flex items-center gap-3">
                       <input
                         type="range"
                         min={0}
                         max={100}
                         value={arbiterPct}
                         onChange={(ev) => setArbiterPct(Number(ev.target.value))}
-                        className="w-full accent-amber-500"
+                        className="flex-1"
                       />
-                      <div className="flex justify-between text-xs font-mono">
-                        <span className="text-emerald-400">Freelancer: {arbiterPct}%</span>
-                        <span className="text-sky-400">Client Refund: {100 - arbiterPct}%</span>
-                      </div>
+                      <span className="text-xs font-mono text-amber-300">{arbiterPct}% Recipient</span>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          handleEscrowAction(
+                            "ResolveDispute",
+                            [String(e.id), String(arbiterPct * 100)],
+                            `Resolve #${e.id} (${arbiterPct}%)`
+                          )
+                        }
+                        className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 text-white"
+                      >
+                        Resolve
+                      </button>
                     </div>
-                    <button
-                      onClick={() =>
-                        handleEscrowAction(
-                          "ResolveDispute",
-                          [String(e.id), String(arbiterPct * 100)],
-                          `Arbiter Resolve Escrow #${e.id} (${arbiterPct}%/${100 - arbiterPct}%)`
-                        )
-                      }
-                      disabled={busy || !walletAddress}
-                      className="px-4 py-2 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 disabled:opacity-40"
-                    >
-                      Execute Arbiter Ruling On-Chain
-                    </button>
                   </div>
                 ))
               )}
             </div>
           )}
 
-          {/* TRANSACTION HISTORY */}
           {nav === "history" && (
-            <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
-              <h2 className="text-lg font-bold text-white">Verified Transaction History</h2>
-              {txs.length === 0 ? (
-                <p className="text-sm text-slate-500">Henüz işlem kaydı yok.</p>
-              ) : (
-                <div className="divide-y divide-slate-800">
-                  {txs.map((tx) => (
-                    <div key={tx.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-mono px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">
-                            {tx.action}
-                          </span>
-                          <span className="text-sm font-medium text-white">{tx.detail}</span>
+            <div className="space-y-6">
+              <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-lg font-bold text-white">Signed Onyx Transactions</h2>
+                    <p className="text-xs text-slate-400">
+                      Adena Wallet ile bu tarayıcıda imzalanan tüm gerçek işlemler kalıcı olarak saklanır.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => syncChain()}
+                    className="inline-flex items-center gap-1.5 text-xs text-sky-400 hover:text-sky-300"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> Sync RPC
+                  </button>
+                </div>
+
+                {txs.length === 0 ? (
+                  <p className="text-sm text-slate-500 py-4">
+                    Bu tarayıcıda henüz kaydedilmiş imzalı işlem yok. Yeni bir escrow veya işlem onayladığınızda burada kalıcı olarak görünür.
+                  </p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {txs.map((tx) => (
+                      <div
+                        key={tx.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-900/70 border border-slate-800 px-4 py-3 text-sm"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-white">{tx.action}</span>
+                            <span className="text-slate-400">· {tx.detail}</span>
+                            {tx.amountGnot && (
+                              <span className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 text-xs font-mono">
+                                {tx.amountGnot}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs font-mono text-slate-500">
+                            {tx.txHash} · {tx.time}
+                            {tx.blockHeight ? ` · Block #${tx.blockHeight}` : ""}
+                          </div>
                         </div>
-                        <div className="text-xs font-mono text-slate-500 flex items-center gap-2">
-                          <Clock className="w-3 h-3" /> {tx.time}
-                          {tx.blockHeight && <span>· Block #{tx.blockHeight}</span>}
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-3 text-xs font-mono">
-                        {tx.amountGnot && <span className="text-emerald-400 font-bold">{tx.amountGnot}</span>}
-                        <span className={tx.status === "Confirmed" ? "text-emerald-400" : "text-amber-400"}>
-                          {tx.status}
-                        </span>
                         <a
                           href={getTxExplorerUrl(tx.txHash)}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-400 hover:text-indigo-300"
                         >
-                          Verify <ExternalLink className="w-3 h-3" />
+                          gnoscan.io <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {parsed.escrows.length > 0 && (
+                <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-3">
+                  <h3 className="text-sm font-bold text-white">On-Chain Realm State ({realmPath})</h3>
+                  <div className="space-y-2">
+                    {parsed.escrows.map((e) => (
+                      <div
+                        key={e.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-900/50 border border-slate-800/80 px-4 py-2.5 text-xs"
+                      >
+                        <span className="text-white font-semibold">
+                          Escrow #{e.id} · {e.title} ({e.status})
+                        </span>
+                        <span className="font-mono text-slate-400">
+                          {formatGnotFromUgnot(e.releasedUgnot)} / {formatGnotFromUgnot(e.totalUgnot)} GNOT
+                        </span>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
           )}
 
-          {/* DOCUMENTATION & DEPLOY */}
           {nav === "docs" && (
             <div className="grid lg:grid-cols-2 gap-6">
-              <div className="rounded-2xl bg-[#0b1022] border border-indigo-500/35 p-6 space-y-4">
-                <div className="flex items-center gap-2">
-                  <Rocket className="w-5 h-5 text-indigo-400" />
-                  <h2 className="text-lg font-bold text-white">1-Click Deploy to Onyx Testnet ({EXPECTED_CHAIN_ID})</h2>
-                </div>
+              <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
+                <h2 className="text-lg font-bold text-white">1-Click Deploy to Onyx Testnet ({EXPECTED_CHAIN_ID})</h2>
                 <p className="text-xs text-slate-400">
                   Adena bağlandığında kendi cüzdan yolunuz otomatik doldurulur. Tek tıkla gerçek Gno sözleşmenizi yayınlayın.
                 </p>
-                <div>
-                  <label className="block text-[11px] font-mono text-slate-400 mb-1">Target Realm Package Path</label>
+                <div className="space-y-1.5">
+                  <label className="text-xs text-slate-400">Target Realm Package Path</label>
                   <input
                     value={realmPath}
                     onChange={(e) => setRealmPath(e.target.value)}
@@ -1217,46 +1204,37 @@ export default function Home() {
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                   <button
+                    disabled={busy}
                     onClick={handleDeployRealm}
-                    disabled={busy || !walletAddress}
-                    className="btn-primary inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-40"
+                    className="btn-primary inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white disabled:opacity-50"
                   >
-                    <Rocket className="w-4 h-4" />
-                    {busy ? "Signing in Adena..." : "Deploy Realm"}
+                    <Rocket className="w-4 h-4" /> Deploy Realm
                   </button>
                   <a
                     href={ONYX_NETWORK.faucetUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-400 hover:underline"
+                    className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300"
                   >
                     Onyx Faucet (Free GNOT) <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                 </div>
-
                 <div className="rounded-xl bg-slate-950 border border-slate-800 p-3.5 space-y-2">
                   <div className="flex items-center justify-between text-xs text-slate-400">
                     <span>gnokey CLI</span>
                     <button
                       onClick={() => {
-                        navigator.clipboard.writeText(
-                          `gnokey maketx addpkg --pkgpath "${realmPath}" --pkgdir "./realm" --gas-fee 1000000ugnot --gas-wanted 10000000 --broadcast --chainid ${EXPECTED_CHAIN_ID} --remote ${ONYX_NETWORK.rpcUrl} <key>`
-                        );
+                        navigator.clipboard.writeText(cliSnippet);
                         setCopiedCli(true);
                         setTimeout(() => setCopiedCli(false), 2000);
                       }}
                       className="inline-flex items-center gap-1 text-indigo-400"
                     >
-                      {copiedCli ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} Copy
+                      {copiedCli ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedCli ? "Copied" : "Copy"}
                     </button>
                   </div>
-                  <pre className="text-[11px] font-mono text-emerald-300 overflow-x-auto">
-{`gnokey maketx addpkg \\
-  --pkgpath "${realmPath}" \\
-  --pkgdir "./realm" \\
-  --chainid ${EXPECTED_CHAIN_ID} \\
-  --remote ${ONYX_NETWORK.rpcUrl} <key>`}
-                  </pre>
+                  <pre className="text-[11px] font-mono text-slate-300 overflow-x-auto">{cliSnippet}</pre>
                 </div>
               </div>
 
@@ -1265,16 +1243,13 @@ export default function Home() {
                   <h2 className="text-lg font-bold text-white">Live Onyx RPC Render()</h2>
                   <button
                     onClick={() => syncChain()}
-                    className="text-xs px-3 py-1.5 rounded-lg bg-indigo-600 text-white"
+                    className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 text-white"
                   >
                     Query RPC
                   </button>
                 </div>
-                <pre className="rounded-xl bg-slate-950 border border-slate-800 p-4 text-xs font-mono text-slate-300 overflow-x-auto whitespace-pre-wrap min-h-[180px]">
-                  {rpcState?.renderText ||
-                    (rpcState?.connected
-                      ? "Bu realm henüz Onyx Testnet üzerinde deploy edilmemiş. Soldaki Deploy Realm butonunu kullanın."
-                      : `Onyx RPC bağlantısı bekleniyor... (${rpcState?.error || ""})`)}
+                <pre className="rounded-xl bg-slate-950 border border-slate-800 p-4 text-xs font-mono text-slate-300 overflow-x-auto min-h-[220px] whitespace-pre-wrap">
+                  {rpcState?.renderText || rpcState?.error || "Onyx RPC çıktısı bekleniyor..."}
                 </pre>
               </div>
             </div>
