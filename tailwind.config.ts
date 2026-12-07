@@ -13,7 +13,6 @@ const config: Config = {
         surface: "#0E131F",
         border: "#1C2438",
         accent: "#6366F1",
-        emerald: "#10B981",
       },
     },
   },

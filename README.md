@@ -10,7 +10,9 @@ VaultFlow 2.0 is a non-custodial milestone escrow, arbiter dispute resolution, a
 - **Network:** Gno.land Onyx Testnet (`onyx-1`)
 - **RPC:** `https://rpc.onyx.testnets.gno.land:443`
 - **Tx-Indexer:** `https://indexer.onyx.testnets.gno.land/graphql`
+- **Explorer:** `https://gnoscan.io` (`onyx-1`)
 - **Faucet:** `https://onyx.testnets.gno.land/faucet`
+- **Default Realm Path:** `gno.land/r/g1s5utts6mltr965csn6v5h9rm8n8qsw7w8jzvry/v5/vaultflow` (configurable via `NEXT_PUBLIC_DEFAULT_REALM_PATH`)
 
 ## Core Features
 - **Real GNOT Milestone Escrows:** Lock `ugnot` in a non-custodial Gno realm and release milestone payouts incrementally.
@@ -37,10 +39,10 @@ gno test ./realm
 
 # Deploy via gnokey CLI (or use 1-Click Deploy in the UI)
 gnokey maketx addpkg \
-  --pkgpath "gno.land/r/<your-address>/vaultflow" \
+  --pkgpath "gno.land/r/<your-address>/v5/vaultflow" \
   --pkgdir "./realm" \
   --gas-fee 1000000ugnot \
-  --gas-wanted 10000000 \
+  --gas-wanted 30000000 \
   --broadcast \
   --chainid onyx-1 \
   --remote https://rpc.onyx.testnets.gno.land:443 <your-key>

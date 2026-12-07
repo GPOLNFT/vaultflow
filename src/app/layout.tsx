@@ -17,7 +17,7 @@ const mono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "VaultFlow — On-Chain Milestone Escrow & Atomic Revenue Splitter",
   description:
-    "Non-custodial GNOT & GRC20 milestone escrows with arbiter protection, timelock auto-release, and instant revenue splits on Gno.land.",
+    "Non-custodial GNOT milestone escrows with arbiter protection, timelock auto-release, and atomic revenue splits on Gno.land Onyx Testnet.",
 };
 
 export default function RootLayout({

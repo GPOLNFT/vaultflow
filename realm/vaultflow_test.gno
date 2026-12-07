@@ -55,6 +55,11 @@ func TestEscrowLifecycleSecurityAndBalances(t *testing.T) {
 		CreateEscrow(cross, "", arbiter, "Audit", "Desc", 7, "M1", "500")
 	})
 
+	// 4b. Negative deadlineDays must panic
+	expectPanic(t, "negative deadlineDays", func() {
+		CreateEscrow(cross, freelancer, arbiter, "Audit", "Desc", -1, "M1", "500")
+	})
+
 	// 5. Successful escrow creation
 	balBefore := balanceOf(freelancer)
 	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 1_000_000}})
@@ -141,6 +146,18 @@ func TestEscrowLifecycleSecurityAndBalances(t *testing.T) {
 	expectPanic(t, "double arbiter resolution", func() {
 		ResolveDispute(cross, id2, 5000)
 	})
+
+	// 13. Full recipient dispute resolution renders as Resolved (not Refunded) and sanitizes pipes
+	testing.SetOriginCaller(client)
+	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 200_000}})
+	id3 := CreateEscrow(cross, freelancer, arbiter, "Pipe | Title", "Line1\nLine2", 7, "M1|Part", "200000")
+	RaiseDispute(cross, id3, "Reason | Check")
+	testing.SetOriginCaller(arbiter)
+	ResolveDispute(cross, id3, 10000)
+	rendered := Render("")
+	if !strings.Contains(rendered, "Pipe / Title") || !strings.Contains(rendered, "| Resolved |") {
+		t.Fatalf("expected sanitized title and Resolved status in Render output, got:\n%s", rendered)
+	}
 }
 
 func TestRevenueSplitAndDustSafety(t *testing.T) {
@@ -177,7 +194,8 @@ func TestRevenueSplitAndDustSafety(t *testing.T) {
 		t.Fatalf("expected recB +500 ugnot, got +%d", gotB)
 	}
 
-	if !strings.Contains(Render(""), "VaultFlow 2.0") {
-		t.Fatalf("expected Render output to contain VaultFlow 2.0")
+	rendered := Render("")
+	if !strings.Contains(rendered, "VaultFlow 2.0") || !strings.Contains(rendered, "## Escrow Milestones") || !strings.Contains(rendered, "## Split Recipients") {
+		t.Fatalf("expected Render output to contain VaultFlow 2.0, Escrow Milestones, and Split Recipients")
 	}
 }

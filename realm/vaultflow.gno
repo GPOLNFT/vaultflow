@@ -152,6 +152,10 @@ func CreateEscrow(
 		panic(ufmt.Sprintf("vaultflow: insufficient ugnot sent (got %d, need %d)", funded, expectedTotal))
 	}
 
+	if deadlineDays < 0 {
+		panic("vaultflow: deadlineDays cannot be negative")
+	}
+
 	var deadlineUnix int64
 	if deadlineDays > 0 {
 		deadlineUnix = time.Now().Unix() + (deadlineDays * 86400)
@@ -295,11 +299,13 @@ func ResolveDispute(cur realm, escrowID int64, recipientBps int64) {
 
 	e.Disputed = false
 	e.Resolved = true
-	e.Cancelled = true
 	e.Released += toRecipient
 	e.Refunded += toClient
 	totalLockedUgnot -= remaining
 	activeEscrows--
+	if recipientBps == MaxBps && e.Released == e.Total {
+		completedEscrows++
+	}
 	totalTransactions++
 
 	for _, m := range e.Milestones {
@@ -504,13 +510,39 @@ func Render(path string) string {
 			status := "Active"
 			if e.Disputed {
 				status = "Disputed"
+			} else if e.Resolved {
+				status = "Resolved"
 			} else if e.Cancelled {
 				status = "Refunded"
 			} else if e.Released == e.Total {
 				status = "Completed"
 			}
 			sb.WriteString(ufmt.Sprintf("| #%d | %s | `%s` | `%s` | `%s` | %d / %d | %s |\n",
-				e.ID, e.Title, e.Client, e.Recipient, e.Arbiter, e.Released, e.Total, status))
+				e.ID, sanitizeCell(e.Title), e.Client, e.Recipient, e.Arbiter, e.Released, e.Total, status))
+			return false
+		})
+		sb.WriteString("\n")
+
+		sb.WriteString("## Escrow Metadata\n\n")
+		sb.WriteString("| Escrow ID | Deadline Unix | Description | Dispute Reason |\n")
+		sb.WriteString("|---|---|---|---|\n")
+		escrows.Iterate("", "", func(key string, value any) bool {
+			e := value.(*Escrow)
+			sb.WriteString(ufmt.Sprintf("| #%d | %d | %s | %s |\n",
+				e.ID, e.DeadlineUnix, sanitizeCell(e.Description), sanitizeCell(e.DisputeReason)))
+			return false
+		})
+		sb.WriteString("\n")
+
+		sb.WriteString("## Escrow Milestones\n\n")
+		sb.WriteString("| Escrow ID | Index | Label | Amount (ugnot) | Status |\n")
+		sb.WriteString("|---|---|---|---|---|\n")
+		escrows.Iterate("", "", func(key string, value any) bool {
+			e := value.(*Escrow)
+			for idx, m := range e.Milestones {
+				sb.WriteString(ufmt.Sprintf("| #%d | %d | %s | %d | %s |\n",
+					e.ID, idx, sanitizeCell(m.Label), m.Amount, m.Status))
+			}
 			return false
 		})
 		sb.WriteString("\n")
@@ -525,11 +557,32 @@ func Render(path string) string {
 		splits.Iterate("", "", func(key string, value any) bool {
 			s := value.(*RevenueSplit)
 			sb.WriteString(ufmt.Sprintf("| #%d | %s | %d | %d | %d |\n",
-				s.ID, s.Title, len(s.Recipients), s.TotalDistributed, s.TxCount))
+				s.ID, sanitizeCell(s.Title), len(s.Recipients), s.TotalDistributed, s.TxCount))
+			return false
+		})
+		sb.WriteString("\n")
+
+		sb.WriteString("## Split Recipients\n\n")
+		sb.WriteString("| Split ID | Recipient | Basis Points |\n")
+		sb.WriteString("|---|---|---|\n")
+		splits.Iterate("", "", func(key string, value any) bool {
+			s := value.(*RevenueSplit)
+			for _, r := range s.Recipients {
+				sb.WriteString(ufmt.Sprintf("| #%d | `%s` | %d |\n",
+					s.ID, r.Address, r.Bps))
+			}
 			return false
 		})
 	}
 	return sb.String()
+}
+
+func sanitizeCell(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", " ")
+	s = strings.ReplaceAll(s, "\n", " ")
+	s = strings.ReplaceAll(s, "\r", " ")
+	s = strings.ReplaceAll(s, "|", "/")
+	return strings.TrimSpace(s)
 }
 
 func mustGetEscrow(id int64) *Escrow {

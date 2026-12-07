@@ -40,6 +40,8 @@ export const REALM_PATH = ONYX_NETWORK.defaultRealmPath;
 
 const RPC_TIMEOUT_MS = 8000;
 const ADENA_SIGN_TIMEOUT_MS = 60000;
+const TX_VERIFY_ATTEMPTS = 5;
+const TX_VERIFY_DELAY_MS = 1500;
 
 async function fetchWithTimeout(url: string, timeoutMs = RPC_TIMEOUT_MS): Promise<Response> {
   const controller = new AbortController();
@@ -51,9 +53,13 @@ async function fetchWithTimeout(url: string, timeoutMs = RPC_TIMEOUT_MS): Promis
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`${label} zaman aşımına uğradı (${ms / 1000}s).`)), ms);
+    const t = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s.`)), ms);
     promise
       .then((v) => {
         clearTimeout(t);
@@ -92,54 +98,92 @@ export async function connectAdena(): Promise<AdenaAccount> {
   const w = window as AdenaWindow;
   if (!w.adena) {
     throw new Error(
-      "Adena Wallet uzantısı bulunamadı. Lütfen Chrome/Brave tarayıcınıza Adena Wallet kurun."
+      "Adena Wallet extension not found. Please install Adena Wallet in your browser to sign Onyx Testnet transactions."
     );
   }
   await w.adena.AddEstablish("VaultFlow 2.0");
   const res = await w.adena.GetAccount();
   if (!res?.data?.address) {
-    throw new Error("Adena Wallet hesabı okunamadı. Lütfen cüzdan kilidini açın.");
+    throw new Error("Unable to read Adena Wallet account. Please unlock your wallet and try again.");
   }
   return res.data;
 }
 
-export async function verifyTxOnOnyx(txHash: string): Promise<{
+export async function refreshAdenaAccount(): Promise<AdenaAccount | null> {
+  const w = window as AdenaWindow;
+  if (!w.adena) return null;
+  try {
+    const res = await w.adena.GetAccount();
+    return res?.data?.address ? res.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface TxVerificationResult {
   verified: boolean;
+  failed?: boolean;
   height?: string;
   error?: string;
-}> {
-  if (!txHash) return { verified: false, error: "Boş işlem hash'i." };
-  try {
-    const cleanHash = txHash.startsWith("0x") ? txHash : `0x${txHash}`;
-    const res = await fetchWithTimeout(`${ONYX_RPC_URL}/tx?hash=${encodeURIComponent(cleanHash)}`);
-    if (!res.ok) {
-      return { verified: false, error: `RPC HTTP ${res.status}` };
+}
+
+export async function verifyTxOnOnyx(txHash: string, attempts = TX_VERIFY_ATTEMPTS): Promise<TxVerificationResult> {
+  if (!txHash) return { verified: false, error: "Empty transaction hash." };
+
+  const cleanHash = txHash.startsWith("0x") ? txHash : `0x${txHash}`;
+  let lastError = "Transaction is still pending block inclusion.";
+
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const res = await fetchWithTimeout(`${ONYX_RPC_URL}/tx?hash=${encodeURIComponent(cleanHash)}`);
+      if (!res.ok) {
+        lastError = `RPC HTTP ${res.status}`;
+      } else {
+        const json = await res.json();
+        if (json?.error) {
+          lastError = json.error.message || "Transaction not yet indexed on Onyx RPC.";
+        } else if (json?.result) {
+          const height = json.result.height ? String(json.result.height) : undefined;
+          const execCode = json.result.tx_result?.ResponseBase?.Error
+            ? 1
+            : json.result.tx_result?.code ?? 0;
+          if (execCode !== 0) {
+            const rawLog: string =
+              json.result.tx_result?.ResponseBase?.Log ||
+              json.result.tx_result?.log ||
+              "On-chain execution failed.";
+            const firstLine = rawLog.split("\n").find((l) => l.includes("vaultflow:") || l.includes("Error:")) || rawLog.split("\n")[0];
+            return { verified: false, failed: true, height, error: firstLine.trim() };
+          }
+          return { verified: true, height };
+        }
+      }
+    } catch (err: unknown) {
+      lastError = err instanceof Error ? err.message : "Onyx RPC verification error.";
     }
-    const json = await res.json();
-    if (json?.error) {
-      return { verified: false, error: json.error.message || "İşlem henüz onaylanmadı." };
+
+    if (i < attempts - 1) {
+      await sleep(TX_VERIFY_DELAY_MS);
     }
-    return { verified: true, height: json?.result?.height };
-  } catch (err: unknown) {
-    const msg = err instanceof Error ? err.message : "Onyx RPC doğrulama hatası.";
-    return { verified: false, error: msg };
   }
+
+  return { verified: false, error: lastError };
 }
 
 export async function deployRealmViaAdena(params: {
   creator: string;
   pkgPath: string;
   depositUgnot?: number;
-}): Promise<{ txHash: string; verified: boolean; blockHeight?: string }> {
+}): Promise<{ txHash: string; verified: boolean; failed?: boolean; blockHeight?: string; error?: string }> {
   const w = window as AdenaWindow;
   if (!w.adena) {
-    throw new Error("Realm deploy için Adena Wallet gereklidir.");
+    throw new Error("Adena Wallet is required to deploy the realm.");
   }
 
   const acc = await w.adena.GetAccount();
   if (acc?.data?.chainId && acc.data.chainId !== EXPECTED_CHAIN_ID) {
     throw new Error(
-      `Yanlış ağ seçili (${acc.data.chainId}). Lütfen Adena Wallet'ı ${EXPECTED_CHAIN_ID} (Onyx Testnet) ağına geçirin.`
+      `Wrong network selected (${acc.data.chainId}). Please switch Adena Wallet to ${EXPECTED_CHAIN_ID} (Onyx Testnet).`
     );
   }
 
@@ -167,7 +211,7 @@ export async function deployRealmViaAdena(params: {
         },
       ],
       gasFee: 1000000,
-      gasWanted: 10000000,
+      gasWanted: 30000000,
       memo: `VaultFlow 2.0 Deploy (${cleanPath})`,
     }),
     ADENA_SIGN_TIMEOUT_MS,
@@ -175,14 +219,16 @@ export async function deployRealmViaAdena(params: {
   );
 
   if (res.code !== 0 || !res.data?.hash) {
-    throw new Error(res.message || "Realm deploy işlemi Adena tarafından reddedildi veya başarısız oldu.");
+    throw new Error(res.message || "Realm deployment was rejected or failed in Adena Wallet.");
   }
 
   const verification = await verifyTxOnOnyx(res.data.hash);
   return {
     txHash: res.data.hash,
     verified: verification.verified,
+    failed: verification.failed,
     blockHeight: verification.height || res.data.height,
+    error: verification.error,
   };
 }
 
@@ -193,16 +239,16 @@ export async function executeRealmCall(params: {
   args: string[];
   sendUgnot?: number;
   memo?: string;
-}): Promise<{ txHash: string; verified: boolean; blockHeight?: string }> {
+}): Promise<{ txHash: string; verified: boolean; failed?: boolean; blockHeight?: string; error?: string }> {
   const w = window as AdenaWindow;
   if (!w.adena) {
-    throw new Error("Zincir üstü işlem için Adena Wallet gereklidir.");
+    throw new Error("Adena Wallet is required for on-chain transactions.");
   }
 
   const acc = await w.adena.GetAccount();
   if (acc?.data?.chainId && acc.data.chainId !== EXPECTED_CHAIN_ID) {
     throw new Error(
-      `Yanlış ağ seçili (${acc.data.chainId}). Lütfen Adena Wallet'ı ${EXPECTED_CHAIN_ID} ağına geçirin.`
+      `Wrong network selected (${acc.data.chainId}). Please switch Adena Wallet to ${EXPECTED_CHAIN_ID} (Onyx Testnet).`
     );
   }
 
@@ -222,7 +268,7 @@ export async function executeRealmCall(params: {
         },
       ],
       gasFee: 1000000,
-      gasWanted: 5000000,
+      gasWanted: 15000000,
       memo: params.memo || `VaultFlow 2.0: ${params.func}`,
     }),
     ADENA_SIGN_TIMEOUT_MS,
@@ -230,29 +276,33 @@ export async function executeRealmCall(params: {
   );
 
   if (res.code !== 0 || !res.data?.hash) {
-    throw new Error(res.message || "İşlem Adena Wallet tarafından reddedildi veya başarısız oldu.");
+    throw new Error(res.message || "Transaction was rejected or failed in Adena Wallet.");
   }
 
   const verification = await verifyTxOnOnyx(res.data.hash);
   return {
     txHash: res.data.hash,
     verified: verification.verified,
+    failed: verification.failed,
     blockHeight: verification.height || res.data.height,
+    error: verification.error,
   };
 }
 
 export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promise<{
   connected: boolean;
+  realmDeployed: boolean;
   chainId?: string;
   height?: string;
   renderText?: string;
   statsRaw?: string;
   error?: string;
 }> {
+  const cleanPath = pkgPath.trim() || REALM_PATH;
   try {
     const statusRes = await fetchWithTimeout(`${ONYX_RPC_URL}/status`);
     if (!statusRes.ok) {
-      return { connected: false, error: `RPC /status HTTP ${statusRes.status}` };
+      return { connected: false, realmDeployed: false, error: `RPC /status HTTP ${statusRes.status}` };
     }
     const statusJson = await statusRes.json();
     const chainId = statusJson?.result?.node_info?.network;
@@ -261,42 +311,69 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
     if (chainId && chainId !== EXPECTED_CHAIN_ID) {
       return {
         connected: false,
+        realmDeployed: false,
         chainId,
         height,
-        error: `Beklenen ağ ${EXPECTED_CHAIN_ID}, ancak RPC ${chainId} döndürdü.`,
+        error: `Expected network ${EXPECTED_CHAIN_ID}, but RPC returned ${chainId}.`,
       };
     }
 
-    const renderHex = utf8ToHex(`${pkgPath}:`);
+    const renderHex = utf8ToHex(`${cleanPath}:`);
     const renderUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qrender%22&data=${renderHex}`;
     const renderRes = await fetchWithTimeout(renderUrl);
     let renderText: string | undefined;
+    let renderError: string | undefined;
+    let realmDeployed = false;
+
     if (renderRes.ok) {
       const renderJson = await renderRes.json();
-      const b64 = renderJson?.result?.response?.ResponseBase?.Data;
-      if (b64) renderText = base64ToUtf8(b64);
+      const respBase = renderJson?.result?.response?.ResponseBase;
+      const b64 = respBase?.Data;
+      if (b64) {
+        renderText = base64ToUtf8(b64);
+        realmDeployed = true;
+      } else if (respBase?.Error) {
+        const logStr: string = respBase?.Log || "";
+        const errType: string = respBase?.Error?.["@type"] || "";
+        if (errType.includes("InvalidPkgPathError") || logStr.includes("package not found")) {
+          renderError = `Realm "${cleanPath}" is not deployed on ${EXPECTED_CHAIN_ID} yet. Deploy it from Documentation or enter an existing realm path.`;
+        } else {
+          renderError = logStr.split("\n")[0] || errType || "Failed to query realm Render().";
+        }
+      }
     }
 
-    const statsHex = utf8ToHex(`${pkgPath}.GetStats()`);
-    const statsUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qeval%22&data=${statsHex}`;
-    const statsRes = await fetchWithTimeout(statsUrl);
     let statsRaw: string | undefined;
-    if (statsRes.ok) {
-      const statsJson = await statsRes.json();
-      const b64 = statsJson?.result?.response?.ResponseBase?.Data;
-      if (b64) statsRaw = base64ToUtf8(b64);
+    if (realmDeployed) {
+      const statsHex = utf8ToHex(`${cleanPath}.GetStats()`);
+      const statsUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qeval%22&data=${statsHex}`;
+      const statsRes = await fetchWithTimeout(statsUrl);
+      if (statsRes.ok) {
+        const statsJson = await statsRes.json();
+        const b64 = statsJson?.result?.response?.ResponseBase?.Data;
+        if (b64) statsRaw = base64ToUtf8(b64);
+      }
     }
 
-    return { connected: true, chainId, height, renderText, statsRaw };
+    return {
+      connected: true,
+      realmDeployed,
+      chainId,
+      height,
+      renderText,
+      statsRaw,
+      error: renderError,
+    };
   } catch (err: unknown) {
     const isAbort = err instanceof Error && err.name === "AbortError";
     return {
       connected: false,
+      realmDeployed: false,
       error: isAbort
-        ? `Onyx RPC zaman aşımına uğradı (${RPC_TIMEOUT_MS / 1000}s).`
+        ? `Onyx RPC request timed out (${RPC_TIMEOUT_MS / 1000}s).`
         : err instanceof Error
           ? err.message
-          : "Onyx RPC bağlantısı başarısız.",
+          : "Failed to connect to Onyx RPC.",
     };
   }
 }

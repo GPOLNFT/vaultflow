@@ -13,10 +13,12 @@ The following scenarios are implemented in `realm/vaultflow_test.gno`:
 9. Double refund attempt (expected panic)
 10. Dispute creation with reason + unauthorized arbiter ruling (expected panic)
 11. Valid arbiter split ruling + double resolution attempt (expected panic)
-12. Revenue split with bps sum != 10000 (expected panic)
-13. Revenue split with invalid recipient address (expected panic)
-14. Valid split creation + odd-amount (`1001 ugnot`) zero-dust distribution
-15. `Render()` output verification
+12. Negative `deadlineDays` validation (expected panic)
+13. Full recipient dispute resolution renders `Resolved` status & sanitizes table pipes/newlines
+14. Revenue split with bps sum != 10000 (expected panic)
+15. Revenue split with invalid recipient address (expected panic)
+16. Valid split creation + odd-amount (`1001 ugnot`) zero-dust distribution
+17. `Render()` output verification (including `Escrow Milestones`, `Escrow Metadata`, `Split Recipients`)
 
 ## Execution Status
 - **Gno CLI (`gno test ./realm`):** Ready in repository; must be executed in an environment with `gno` CLI installed.

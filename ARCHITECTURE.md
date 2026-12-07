@@ -10,10 +10,10 @@ VaultFlow 2.0 follows a strict **single-source-of-truth, zero-backend, non-custo
 2. **Synchronized Browser Source (`src/lib/realmSource.ts`)**
    - Byte-for-byte mirror of `realm/vaultflow.gno` for 1-click browser deployment via Adena `/vm.m_addpkg`.
 3. **Centralized Network Config (`src/lib/network.ts`)**
-   - Single source for `onyx-1` Chain ID, RPC (`https://rpc.onyx.testnets.gno.land:443`), Faucet, and Gnoscope Explorer URLs.
+   - Single source for `onyx-1` Chain ID, RPC (`https://rpc.onyx.testnets.gno.land:443`), Faucet, gnoweb, and `gnoscan.io` Explorer URLs.
 4. **Adena Wallet & RPC Layer (`src/lib/adena.ts`)**
    - Enforces wallet connection and `onyx-1` chain check before signing.
-   - Verifies transaction hashes against `/tx?hash=...` on Onyx RPC.
-   - Queries live realm state via `/abci_query?path="vm/qrender"`.
+   - Polls and verifies transaction execution against `/tx?hash=...` (including on-chain `tx_result` error checks) on Onyx RPC.
+   - Queries live realm state via `/abci_query?path="vm/qrender"` and `/abci_query?path="vm/qeval"`, surfacing undeployed realm paths explicitly.
 5. **Frontend (`src/app/page.tsx`)**
    - Institutional dark-navy sidebar UI displaying only verified on-chain state and real session transactions.
