@@ -19,6 +19,7 @@ export function NetworkDiagnostics({
 }) {
   const rpcHealthy = Boolean(rpcState?.connected);
   const realmReady = Boolean(rpcState?.realmDeployed);
+  const realmMissing = Boolean(rpcState?.error?.includes("is not deployed"));
 
   return (
     <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-5 space-y-4">
@@ -51,7 +52,7 @@ export function NetworkDiagnostics({
 
         <div className="rounded-xl bg-slate-900/60 border border-slate-800/80 p-3 space-y-1">
           <div className="text-slate-500">Chain ID & Height</div>
-          <div className="font-mono text-white font-semibold">{rpcState?.chainId || EXPECTED_CHAIN_ID}</div>
+          <div className="font-mono text-white font-semibold">{rpcState?.chainId || "Unknown"}</div>
           <div className="text-slate-400 font-mono">
             {rpcState?.height ? `Block #${rpcState.height}` : "Awaiting block"}
           </div>
@@ -63,15 +64,15 @@ export function NetworkDiagnostics({
             {realmPath.split("/").slice(-2).join("/")}
           </div>
           <div className={realmReady ? "text-emerald-400 font-semibold" : "text-amber-400 font-semibold"}>
-            {realmReady ? "Verified On-Chain" : rpcHealthy ? "Not Deployed" : "Unknown"}
+            {realmReady ? "Verified On-Chain" : realmMissing ? "Not Deployed" : rpcHealthy ? "Query Failed" : "Unknown"}
           </div>
         </div>
 
         <div className="rounded-xl bg-slate-900/60 border border-slate-800/80 p-3 space-y-1">
           <div className="text-slate-500">Last Synced</div>
           <div className="font-mono text-slate-200">{rpcState?.lastSyncedAt || "Pending"}</div>
-          <div className="text-slate-500 truncate" title={rpcState?.error || "All checks nominal"}>
-            {rpcState?.error ? "Attention needed" : "Real RPC data"}
+          <div className="text-slate-400 break-words line-clamp-2" title={rpcState?.error || "All checks nominal"}>
+            {rpcState?.error || "Real RPC data verified"}
           </div>
         </div>
       </div>
