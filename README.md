@@ -1,8 +1,8 @@
-# VaultFlow 2.0 — On-Chain Escrow & Atomic Revenue Splitter on Gno.land
+# VaultFlow 3.0 — On-Chain Escrow & Atomic Revenue Splitter on Gno.land
 
 **Secure Escrow. Transparent Payments. On-Chain Trust.**
 
-VaultFlow 2.0 is a non-custodial milestone escrow, arbiter dispute resolution, and atomic revenue splitting application built natively for **Gno.land Onyx Testnet (`onyx-1`)** using real **GNOT (`ugnot`)** and **Adena Wallet**.
+VaultFlow 3.0 is a non-custodial milestone escrow, arbiter dispute resolution, and atomic revenue splitting application built natively for **Gno.land Onyx Testnet (`onyx-1`)** using real **GNOT (`ugnot`)** and **Adena Wallet**.
 
 - **Live App:** https://vaultflow-sepia.vercel.app
 - **Repository:** https://github.com/GPOLNFT/vaultflow
@@ -33,6 +33,8 @@ npm run dev
 ```
 
 ## Smart Contract Tests & Deployment
+
+The frontend CI currently runs source-sync verification, Vitest, TypeScript, and the Next.js production build. Gno contract tests require the Gno CLI and are not claimed as CI-verified until a runner with the matching Gno toolchain is configured.
 ```bash
 # Run Gno unit tests (requires gno CLI)
 gno test ./realm
