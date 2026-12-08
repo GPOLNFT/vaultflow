@@ -34,6 +34,18 @@ describe("VaultFlow validators", () => {
     expect(res.payouts).toEqual([501, 500]);
     expect(res.remainder).toBe(1);
   });
+
+  it("keeps split calculations exact near JavaScript's safe-integer limit", () => {
+    const amount = Number.MAX_SAFE_INTEGER;
+    const res = computeBpsSplit(amount, [5000, 5000]);
+    expect(res.payouts[0] + res.payouts[1]).toBe(amount);
+    expect(res.payouts[0]).toBe(4503599627370496);
+    expect(res.payouts[1]).toBe(4503599627370495);
+  });
+
+  it("rejects invalid basis-point entries instead of silently calculating", () => {
+    expect(computeBpsSplit(1000, [10000, 1]).payouts).toEqual([0, 0]);
+  });
 });
 
 describe("parseRenderOutput", () => {
