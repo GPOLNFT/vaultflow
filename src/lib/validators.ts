@@ -35,11 +35,17 @@ export function encodeMilestoneLabels(labels: string[]): string {
 }
 
 export function computeBpsSplit(amountUgnot: number, bpsList: number[]): { payouts: number[]; remainder: number } {
-  if (amountUgnot <= 0 || bpsList.length === 0) {
+  if (!Number.isSafeInteger(amountUgnot) || amountUgnot <= 0 || bpsList.length === 0) {
     return { payouts: bpsList.map(() => 0), remainder: 0 };
   }
-  const payouts = bpsList.map((bps) => Math.floor((amountUgnot * bps) / MAX_BPS));
-  const distributed = payouts.reduce((a, b) => a + b, 0);
+  if (bpsList.some((bps) => !Number.isInteger(bps) || bps <= 0 || bps > MAX_BPS)) {
+    return { payouts: bpsList.map(() => 0), remainder: 0 };
+  }
+
+  // BigInt keeps the intermediate amount*bps multiplication exact even near MAX_SAFE_INTEGER.
+  const amount = BigInt(amountUgnot);
+  const payouts = bpsList.map((bps) => Number((amount * BigInt(bps)) / BigInt(MAX_BPS)));
+  const distributed = payouts.reduce((sum, value) => sum + value, 0);
   const remainder = amountUgnot - distributed;
   if (remainder > 0) payouts[0] += remainder;
   return { payouts, remainder };
