@@ -221,7 +221,7 @@ func TestRevenueSplitAndDustSafety(t *testing.T) {
 	}
 
 	rendered := Render("")
-	if !strings.Contains(rendered, "VaultFlow 2.0") || !strings.Contains(rendered, "## Escrow Milestones") || !strings.Contains(rendered, "## Split Recipients") {
-		t.Fatalf("expected Render output to contain VaultFlow 2.0, Escrow Milestones, and Split Recipients")
+	if !strings.Contains(rendered, "VaultFlow 3.0") || !strings.Contains(rendered, "## Escrow Milestones") || !strings.Contains(rendered, "## Split Recipients") {
+		t.Fatalf("expected Render output to contain VaultFlow 3.0, Escrow Milestones, and Split Recipients")
 	}
 }

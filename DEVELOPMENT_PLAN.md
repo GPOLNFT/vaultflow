@@ -1,4 +1,4 @@
-# VaultFlow 2.0 — Development Plan (Gnome Tavern Hackathon)
+# VaultFlow 3.0 — Development Plan (Gnome Tavern Hackathon)
 
 ## Audit Summary (7 Aralık 2026)
 

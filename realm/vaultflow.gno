@@ -534,7 +534,7 @@ func GetStats() string {
 
 func Render(path string) string {
 	var sb strings.Builder
-	sb.WriteString("# VaultFlow 2.0 — On-Chain Escrow & Revenue Splitter (GNOT)\n\n")
+	sb.WriteString("# VaultFlow 3.0 — On-Chain Escrow & Revenue Splitter (GNOT)\n\n")
 	sb.WriteString(ufmt.Sprintf("STATS:%s\n\n", GetStats()))
 
 	sb.WriteString("## Escrows\n\n")

@@ -64,7 +64,7 @@ describe("VaultFlow validators", () => {
 
 describe("parseRenderOutput", () => {
   it("parses stats, escrows, metadata, milestones, and split recipients", () => {
-    const sample = `# VaultFlow 2.0
+    const sample = `# VaultFlow 3.0
 
 STATS:escrows=1|active=1|completed=0|splits=1|volume_ugnot=350000|locked_ugnot=150000|txs=4
 
