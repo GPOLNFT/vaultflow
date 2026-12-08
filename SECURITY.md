@@ -13,10 +13,16 @@
   - Milestones track `Released` boolean; releasing twice panics.
   - Escrows track `Cancelled` and `Resolved` booleans; double refund or double arbiter resolution panics.
 - **Integer Overflow & Dust Safety:**
-  - Checked addition prevents `int64` overflow in milestone totals.
+  - Checked addition prevents `int64` overflow in milestone totals and split BPS sums.
+  - `mulDivBps` decomposes `(amount / 10000)*bps + ((amount % 10000)*bps)/10000` so high-value `int64` dispute/split payouts cannot overflow.
+  - Bounds enforced on deadlines (`0–3650` days), titles (`120`), descriptions (`500`), dispute reasons (`300`), milestones (`1–20`), and split recipients (`2–20` unique addresses).
   - Revenue splits require exact `sumBps == 10000` and route integer division remainders deterministically to recipient `#0`.
+- **State Transition & Input Safety:**
+  - `SubmitMilestone` requires `Funded` status (prevents duplicate submissions).
+  - `RaiseDispute` requires a non-empty reason.
+  - `v2:` newline encoding preserves commas inside milestone labels.
 
 ## Frontend Security
 - No private keys or seed phrases are ever requested or stored.
-- Wrong-network guard blocks transactions when Adena is not on `onyx-1`.
+- Strict network guard requires `chainId === "onyx-1"` before any signing call (rejects missing or mismatched chain IDs).
 - Zero simulated or fabricated transaction hashes.

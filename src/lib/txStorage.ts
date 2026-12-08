@@ -11,7 +11,7 @@ export interface StoredTxRecord {
 }
 
 const STORAGE_KEY = "vaultflow_onyx_tx_history_v1";
-const REALM_PATH_KEY = "vaultflow_onyx_realm_path_v1";
+const REALM_PATH_KEY = "vaultflow_onyx_realm_path_v2";
 const MAX_RECORDS = 100;
 
 export function loadTxHistory(): StoredTxRecord[] {

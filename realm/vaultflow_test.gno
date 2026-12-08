@@ -55,10 +55,20 @@ func TestEscrowLifecycleSecurityAndBalances(t *testing.T) {
 		CreateEscrow(cross, "", arbiter, "Audit", "Desc", 7, "M1", "500")
 	})
 
-	// 4b. Negative deadlineDays must panic
+	// 4b. Negative or oversized deadlineDays must panic
 	expectPanic(t, "negative deadlineDays", func() {
 		CreateEscrow(cross, freelancer, arbiter, "Audit", "Desc", -1, "M1", "500")
 	})
+	expectPanic(t, "oversized deadlineDays", func() {
+		CreateEscrow(cross, freelancer, arbiter, "Audit", "Desc", 5000, "M1", "500")
+	})
+
+	// 4c. Comma-safe v2: milestone labels support commas inside names
+	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 500}})
+	idComma := CreateEscrow(cross, freelancer, arbiter, "Comma Safe", "Desc", 7, "v2:Design, Wireframe\nFinal, Audit", "200,300")
+	if idComma <= 0 {
+		t.Fatalf("expected positive escrow ID for v2 labels")
+	}
 
 	// 5. Successful escrow creation
 	balBefore := balanceOf(freelancer)
@@ -87,8 +97,11 @@ func TestEscrowLifecycleSecurityAndBalances(t *testing.T) {
 		ClaimAfterDeadline(cross, id)
 	})
 
-	// 9. Freelancer submits milestone, client releases + verify real balance transfer
+	// 9. Freelancer submits milestone once (duplicate submit panics), client releases + verify real balance transfer
 	SubmitMilestone(cross, id, 0)
+	expectPanic(t, "duplicate submit milestone", func() {
+		SubmitMilestone(cross, id, 0)
+	})
 	testing.SetOriginCaller(client)
 	ReleaseMilestone(cross, id, 0)
 	if got := balanceOf(freelancer) - balBefore; got != 400000 {
@@ -117,6 +130,9 @@ func TestEscrowLifecycleSecurityAndBalances(t *testing.T) {
 	testing.SetOriginCaller(client)
 	testing.SetOriginSend(chain.Coins{{Denom: Denom, Amount: 1_000_000}})
 	id2 := CreateEscrow(cross, freelancer, arbiter, "Dispute Case", "Desc", 7, "Full", "1000000")
+	expectPanic(t, "empty dispute reason", func() {
+		RaiseDispute(cross, id2, "   ")
+	})
 	RaiseDispute(cross, id2, "Deliverable incomplete")
 
 	testing.SetOriginCaller(stranger)
@@ -177,6 +193,16 @@ func TestRevenueSplitAndDustSafety(t *testing.T) {
 	expectPanic(t, "invalid split recipient", func() {
 		CreateSplit(cross, "Bad Addr", ","+string(b), "5000,5000")
 	})
+
+	// Duplicate recipient address must panic
+	expectPanic(t, "duplicate split recipient", func() {
+		CreateSplit(cross, "Dup Split", string(a)+","+string(a), "5000,5000")
+	})
+
+	// Overflow-safe mulDivBps verification
+	if got := mulDivBps(9_000_000_000_000_000_000, 5000); got != 4_500_000_000_000_000_000 {
+		t.Fatalf("expected overflow-safe 50%% split, got %d", got)
+	}
 
 	// Valid split + distribution + real balance verification (501 + 500 = 1001)
 	aBefore := balanceOf(a)

@@ -14,8 +14,14 @@ import (
 )
 
 const (
-	Denom        = "ugnot"
-	MaxBps int64 = 10000
+	Denom              = "ugnot"
+	MaxBps       int64 = 10000
+	MaxTitleLen        = 120
+	MaxDescLen         = 500
+	MaxReasonLen       = 300
+	MaxMilestones      = 20
+	MaxSplitRecs       = 20
+	MaxDeadline  int64 = 3650
 )
 
 const (
@@ -112,11 +118,18 @@ func CreateEscrow(
 	if title == "" {
 		panic("vaultflow: title cannot be empty")
 	}
+	if len(title) > MaxTitleLen {
+		panic("vaultflow: title exceeds maximum length")
+	}
+	description = strings.TrimSpace(description)
+	if len(description) > MaxDescLen {
+		panic("vaultflow: description exceeds maximum length")
+	}
 
-	labels := strings.Split(milestoneLabels, ",")
+	labels := parseMilestoneLabels(milestoneLabels)
 	amtStrs := strings.Split(milestoneAmounts, ",")
-	if len(labels) == 0 || len(labels) != len(amtStrs) {
-		panic("vaultflow: milestone labels and amounts must match")
+	if len(labels) == 0 || len(labels) > MaxMilestones || len(labels) != len(amtStrs) {
+		panic("vaultflow: milestone labels and amounts must match (1-20 milestones)")
 	}
 
 	milestones := make([]*Milestone, 0, len(labels))
@@ -152,8 +165,8 @@ func CreateEscrow(
 		panic(ufmt.Sprintf("vaultflow: insufficient ugnot sent (got %d, need %d)", funded, expectedTotal))
 	}
 
-	if deadlineDays < 0 {
-		panic("vaultflow: deadlineDays cannot be negative")
+	if deadlineDays < 0 || deadlineDays > MaxDeadline {
+		panic("vaultflow: deadlineDays must be between 0 and 3650")
 	}
 
 	var deadlineUnix int64
@@ -165,7 +178,7 @@ func CreateEscrow(
 	e := &Escrow{
 		ID:           nextEscrowID,
 		Title:        title,
-		Description:  strings.TrimSpace(description),
+		Description:  description,
 		Client:       caller,
 		Recipient:    recipient,
 		Arbiter:      arbiter,
@@ -207,6 +220,9 @@ func SubmitMilestone(cur realm, escrowID int64, milestoneIndex int) {
 	if m.Released {
 		panic("vaultflow: milestone already released")
 	}
+	if m.Status != MilestoneFunded {
+		panic("vaultflow: milestone already submitted or not in Funded state")
+	}
 	m.Status = MilestoneSubmitted
 	totalTransactions++
 }
@@ -229,6 +245,9 @@ func ReleaseMilestone(cur realm, escrowID int64, milestoneIndex int) {
 	m := e.Milestones[milestoneIndex]
 	if m.Released {
 		panic("vaultflow: milestone already released")
+	}
+	if m.Status != MilestoneFunded && m.Status != MilestoneSubmitted {
+		panic("vaultflow: milestone is not releasable in its current state")
 	}
 
 	m.Released = true
@@ -264,8 +283,16 @@ func RaiseDispute(cur realm, escrowID int64, reason string) {
 		panic("vaultflow: escrow is already disputed")
 	}
 
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		panic("vaultflow: dispute reason cannot be empty")
+	}
+	if len(reason) > MaxReasonLen {
+		panic("vaultflow: dispute reason exceeds maximum length")
+	}
+
 	e.Disputed = true
-	e.DisputeReason = strings.TrimSpace(reason)
+	e.DisputeReason = reason
 	for _, m := range e.Milestones {
 		if !m.Released {
 			m.Status = MilestoneDisputed
@@ -294,7 +321,7 @@ func ResolveDispute(cur realm, escrowID int64, recipientBps int64) {
 		panic("vaultflow: no remaining funds to resolve")
 	}
 
-	toRecipient := (remaining * recipientBps) / MaxBps
+	toRecipient := mulDivBps(remaining, recipientBps)
 	toClient := remaining - toRecipient
 
 	e.Disputed = false
@@ -407,23 +434,34 @@ func CreateSplit(cur realm, title string, recipientsCSV string, bpsCSV string) i
 	if title == "" {
 		panic("vaultflow: split title cannot be empty")
 	}
+	if len(title) > MaxTitleLen {
+		panic("vaultflow: split title exceeds maximum length")
+	}
 
 	addrStrs := strings.Split(recipientsCSV, ",")
 	bpsStrs := strings.Split(bpsCSV, ",")
-	if len(addrStrs) < 2 || len(addrStrs) != len(bpsStrs) {
-		panic("vaultflow: provide at least 2 recipients with matching basis points")
+	if len(addrStrs) < 2 || len(addrStrs) > MaxSplitRecs || len(addrStrs) != len(bpsStrs) {
+		panic("vaultflow: provide 2-20 recipients with matching basis points")
 	}
 
 	recs := make([]*SplitRecipient, 0, len(addrStrs))
+	seen := make(map[string]bool, len(addrStrs))
 	var sumBps int64
 	for i := range addrStrs {
 		a := address(strings.TrimSpace(addrStrs[i]))
 		if !a.IsValid() || a == "" {
 			panic("vaultflow: invalid recipient address in split")
 		}
+		if seen[string(a)] {
+			panic("vaultflow: duplicate recipient address in split")
+		}
+		seen[string(a)] = true
 		bps, err := strconv.ParseInt(strings.TrimSpace(bpsStrs[i]), 10, 64)
-		if err != nil || bps <= 0 {
-			panic("vaultflow: basis points must be positive")
+		if err != nil || bps <= 0 || bps > MaxBps {
+			panic("vaultflow: basis points must be between 1 and 10000")
+		}
+		if sumBps+bps < sumBps {
+			panic("vaultflow: basis points overflow")
 		}
 		sumBps += bps
 		recs = append(recs, &SplitRecipient{Address: a, Bps: bps})
@@ -465,7 +503,7 @@ func DistributeSplit(cur realm, splitID int64) int64 {
 	var distributed int64
 	payouts := make([]int64, len(s.Recipients))
 	for i, r := range s.Recipients {
-		share := (amount * r.Bps) / MaxBps
+		share := mulDivBps(amount, r.Bps)
 		payouts[i] = share
 		distributed += share
 	}
@@ -575,6 +613,23 @@ func Render(path string) string {
 		})
 	}
 	return sb.String()
+}
+
+func mulDivBps(amount int64, bps int64) int64 {
+	if amount <= 0 || bps <= 0 {
+		return 0
+	}
+	q := amount / MaxBps
+	r := amount % MaxBps
+	return (q * bps) + ((r * bps) / MaxBps)
+}
+
+func parseMilestoneLabels(raw string) []string {
+	if strings.HasPrefix(raw, "v2:") {
+		body := strings.TrimPrefix(raw, "v2:")
+		return strings.Split(body, "\n")
+	}
+	return strings.Split(raw, ",")
 }
 
 func sanitizeCell(s string) string {

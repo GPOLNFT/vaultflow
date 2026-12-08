@@ -22,6 +22,7 @@ interface AdenaWindow extends Window {
   adena?: {
     AddEstablish: (siteName: string) => Promise<AdenaResponse>;
     GetAccount: () => Promise<AdenaResponse<AdenaAccount>>;
+    On?: (event: "changedAccount" | "changedNetwork", callback: (payload: string) => void) => void;
     DoContract: (payload: {
       messages: Array<{
         type: string;
@@ -88,6 +89,22 @@ export function isAdenaInstalled(): boolean {
   return Boolean((window as AdenaWindow).adena);
 }
 
+export function subscribeAdenaEvents(
+  onAccountChanged: () => void,
+  onNetworkChanged: () => void
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  const adena = (window as AdenaWindow).adena;
+  if (!adena?.On) return () => {};
+  try {
+    adena.On("changedAccount", () => onAccountChanged());
+    adena.On("changedNetwork", () => onNetworkChanged());
+  } catch {
+    // Some Adena builds do not expose On listeners cleanly
+  }
+  return () => {};
+}
+
 export function parseUgnotBalance(coinsStr?: string): number {
   if (!coinsStr) return 0;
   const match = coinsStr.match(/(\d+)\s*ugnot/i);
@@ -117,6 +134,19 @@ export async function refreshAdenaAccount(): Promise<AdenaAccount | null> {
     return res?.data?.address ? res.data : null;
   } catch {
     return null;
+  }
+}
+
+async function assertStrictOnyxNetwork(w: AdenaWindow): Promise<void> {
+  const acc = await w.adena!.GetAccount();
+  if (!acc?.data?.address) {
+    throw new Error("Adena Wallet appears locked or disconnected. Please unlock and reconnect.");
+  }
+  const activeChain = acc.data.chainId?.trim();
+  if (activeChain !== EXPECTED_CHAIN_ID) {
+    throw new Error(
+      `Network verification failed (got "${activeChain || "unknown"}"). Please switch Adena Wallet to ${EXPECTED_CHAIN_ID} (Onyx Testnet).`
+    );
   }
 }
 
@@ -152,7 +182,9 @@ export async function verifyTxOnOnyx(txHash: string, attempts = TX_VERIFY_ATTEMP
               json.result.tx_result?.ResponseBase?.Log ||
               json.result.tx_result?.log ||
               "On-chain execution failed.";
-            const firstLine = rawLog.split("\n").find((l) => l.includes("vaultflow:") || l.includes("Error:")) || rawLog.split("\n")[0];
+            const firstLine =
+              rawLog.split("\n").find((l) => l.includes("vaultflow:") || l.includes("Error:")) ||
+              rawLog.split("\n")[0];
             return { verified: false, failed: true, height, error: firstLine.trim() };
           }
           return { verified: true, height };
@@ -180,12 +212,7 @@ export async function deployRealmViaAdena(params: {
     throw new Error("Adena Wallet is required to deploy the realm.");
   }
 
-  const acc = await w.adena.GetAccount();
-  if (acc?.data?.chainId && acc.data.chainId !== EXPECTED_CHAIN_ID) {
-    throw new Error(
-      `Wrong network selected (${acc.data.chainId}). Please switch Adena Wallet to ${EXPECTED_CHAIN_ID} (Onyx Testnet).`
-    );
-  }
+  await assertStrictOnyxNetwork(w);
 
   const cleanPath = params.pkgPath.trim();
   const pkgName = cleanPath.split("/").pop() || "vaultflow";
@@ -211,7 +238,7 @@ export async function deployRealmViaAdena(params: {
         },
       ],
       gasFee: 1000000,
-      gasWanted: 30000000,
+      gasWanted: 35000000,
       memo: `VaultFlow 2.0 Deploy (${cleanPath})`,
     }),
     ADENA_SIGN_TIMEOUT_MS,
@@ -245,12 +272,7 @@ export async function executeRealmCall(params: {
     throw new Error("Adena Wallet is required for on-chain transactions.");
   }
 
-  const acc = await w.adena.GetAccount();
-  if (acc?.data?.chainId && acc.data.chainId !== EXPECTED_CHAIN_ID) {
-    throw new Error(
-      `Wrong network selected (${acc.data.chainId}). Please switch Adena Wallet to ${EXPECTED_CHAIN_ID} (Onyx Testnet).`
-    );
-  }
+  await assertStrictOnyxNetwork(w);
 
   const send = params.sendUgnot && params.sendUgnot > 0 ? `${params.sendUgnot}ugnot` : "";
   const res = await withTimeout(
@@ -289,16 +311,21 @@ export async function executeRealmCall(params: {
   };
 }
 
-export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promise<{
+export interface RpcQueryResult {
   connected: boolean;
   realmDeployed: boolean;
   chainId?: string;
   height?: string;
+  latencyMs?: number;
+  lastSyncedAt?: string;
   renderText?: string;
   statsRaw?: string;
   error?: string;
-}> {
+}
+
+export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promise<RpcQueryResult> {
   const cleanPath = pkgPath.trim() || REALM_PATH;
+  const start = typeof performance !== "undefined" ? performance.now() : Date.now();
   try {
     const statusRes = await fetchWithTimeout(`${ONYX_RPC_URL}/status`);
     if (!statusRes.ok) {
@@ -355,11 +382,14 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
       }
     }
 
+    const elapsed = Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - start);
     return {
       connected: true,
       realmDeployed,
       chainId,
       height,
+      latencyMs: elapsed,
+      lastSyncedAt: new Date().toLocaleTimeString(),
       renderText,
       statsRaw,
       error: renderError,

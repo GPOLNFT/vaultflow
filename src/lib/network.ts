@@ -1,4 +1,4 @@
-export const DEFAULT_REALM_NAME = "v5/vaultflow";
+export const DEFAULT_REALM_NAME = "v6/vaultflow";
 
 const ENV_REALM_PATH =
   typeof process !== "undefined" && process.env.NEXT_PUBLIC_DEFAULT_REALM_PATH
@@ -12,7 +12,7 @@ export const ONYX_NETWORK = {
   gnowebUrl: "https://onyx.testnets.gno.land",
   faucetUrl: "https://onyx.testnets.gno.land/faucet",
   explorerUrl: "https://gnoscan.io/transactions/details?chainId=onyx-1",
-  defaultRealmPath: ENV_REALM_PATH || "gno.land/r/g1s5utts6mltr965csn6v5h9rm8n8qsw7w8jzvry/v5/vaultflow",
+  defaultRealmPath: ENV_REALM_PATH || "gno.land/r/g1s5utts6mltr965csn6v5h9rm8n8qsw7w8jzvry/v6/vaultflow",
   denom: "ugnot",
   displayDenom: "GNOT",
   ugnotPerGnot: 1_000_000,
