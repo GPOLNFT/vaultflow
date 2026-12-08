@@ -55,6 +55,15 @@ async function fetchWithTimeout(url: string, timeoutMs = RPC_TIMEOUT_MS): Promis
   }
 }
 
+async function safeParseJson<T>(res: Response, endpoint: string): Promise<T> {
+  const text = await res.text();
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(`Malformed JSON from ${endpoint}: ${text.slice(0, 120) || "empty response"}`);
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -170,7 +179,8 @@ export async function verifyTxOnOnyx(txHash: string, attempts = TX_VERIFY_ATTEMP
       if (!res.ok) {
         lastError = `RPC HTTP ${res.status}`;
       } else {
-        const json = await res.json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const json = await safeParseJson<any>(res, "/tx");
         if (json?.error) {
           lastError = json.error.message || "Transaction not yet indexed on Onyx RPC.";
         } else if (json?.result) {
@@ -330,9 +340,17 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
   try {
     const statusRes = await fetchWithTimeout(`${ONYX_RPC_URL}/status`);
     if (!statusRes.ok) {
-      return { connected: false, realmDeployed: false, error: `RPC /status HTTP ${statusRes.status}` };
+      let errDetail = `RPC /status HTTP ${statusRes.status}`;
+      try {
+        const errJson = await safeParseJson<{ error?: string }>(statusRes, "/status");
+        if (errJson?.error) errDetail = errJson.error;
+      } catch {
+        // Keep HTTP status message
+      }
+      return { connected: false, realmDeployed: false, error: errDetail };
     }
-    const statusJson = await statusRes.json();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const statusJson = await safeParseJson<any>(statusRes, "/status");
     const chainId = statusJson?.result?.node_info?.network;
     const height = statusJson?.result?.sync_info?.latest_block_height;
 
@@ -356,7 +374,8 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
     if (!renderRes.ok) {
       renderError = `RPC /abci_query HTTP ${renderRes.status}`;
     } else {
-      const renderJson = await renderRes.json();
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const renderJson = await safeParseJson<any>(renderRes, "/abci_query (qrender)");
       const respBase = renderJson?.result?.response?.ResponseBase;
       const b64 = respBase?.Data;
       if (b64) {
@@ -383,7 +402,8 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
       if (!statsRes.ok) {
         renderError = renderError || `RPC /qeval HTTP ${statsRes.status}; Realm is reachable but stats could not be loaded.`;
       } else {
-        const statsJson = await statsRes.json();
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const statsJson = await safeParseJson<any>(statsRes, "/abci_query (qeval)");
         const b64 = statsJson?.result?.response?.ResponseBase?.Data;
         if (b64) statsRaw = base64ToUtf8(b64);
         else renderError = renderError || "Realm Render is available, but GetStats() returned no data.";

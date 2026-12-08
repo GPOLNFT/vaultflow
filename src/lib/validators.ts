@@ -34,12 +34,20 @@ export function encodeMilestoneLabels(labels: string[]): string {
   return `v2:${cleaned.join("\n")}`;
 }
 
-export function computeBpsSplit(amountUgnot: number, bpsList: number[]): { payouts: number[]; remainder: number } {
-  if (!Number.isSafeInteger(amountUgnot) || amountUgnot <= 0 || bpsList.length === 0) {
-    return { payouts: bpsList.map(() => 0), remainder: 0 };
+export function computeBpsSplit(
+  amountUgnot: number,
+  bpsList: number[]
+): { payouts: number[]; remainder: number; valid: boolean } {
+  const zeroResult = { payouts: bpsList.map(() => 0), remainder: 0, valid: false };
+  if (!Number.isSafeInteger(amountUgnot) || amountUgnot <= 0 || bpsList.length < 2) {
+    return zeroResult;
   }
   if (bpsList.some((bps) => !Number.isInteger(bps) || bps <= 0 || bps > MAX_BPS)) {
-    return { payouts: bpsList.map(() => 0), remainder: 0 };
+    return zeroResult;
+  }
+  const sumBps = bpsList.reduce((sum, bps) => sum + bps, 0);
+  if (sumBps !== MAX_BPS) {
+    return zeroResult;
   }
 
   // BigInt keeps the intermediate amount*bps multiplication exact even near MAX_SAFE_INTEGER.
@@ -48,5 +56,5 @@ export function computeBpsSplit(amountUgnot: number, bpsList: number[]): { payou
   const distributed = payouts.reduce((sum, value) => sum + value, 0);
   const remainder = amountUgnot - distributed;
   if (remainder > 0) payouts[0] += remainder;
-  return { payouts, remainder };
+  return { payouts, remainder, valid: true };
 }

@@ -1,4 +1,4 @@
-# VaultFlow 2.0 — Security Model
+# VaultFlow 3.0 — Security Model
 
 ## Smart Contract Invariants (`realm/vaultflow.gno`)
 - **Origin Call Enforcement:** Every state-changing function calls `runtime.AssertOriginCall()`.

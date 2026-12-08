@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { formatGnotFromUgnot } from "../network";
 import { parseRenderOutput } from "../renderParser";
 import {
   computeBpsSplit,
@@ -31,6 +32,7 @@ describe("VaultFlow validators", () => {
 
   it("computes atomic zero-dust splits with remainder routed to recipient #0", () => {
     const res = computeBpsSplit(1001, [5000, 5000]);
+    expect(res.valid).toBe(true);
     expect(res.payouts).toEqual([501, 500]);
     expect(res.remainder).toBe(1);
   });
@@ -38,6 +40,7 @@ describe("VaultFlow validators", () => {
   it("keeps split calculations exact near JavaScript's safe-integer limit", () => {
     const amount = Number.MAX_SAFE_INTEGER;
     const res = computeBpsSplit(amount, [5000, 5000]);
+    expect(res.valid).toBe(true);
     expect(res.payouts[0] + res.payouts[1]).toBe(amount);
     expect(res.payouts[0]).toBe(4503599627370496);
     expect(res.payouts[1]).toBe(4503599627370495);
@@ -45,6 +48,17 @@ describe("VaultFlow validators", () => {
 
   it("rejects invalid basis-point entries instead of silently calculating", () => {
     expect(computeBpsSplit(1000, [10000, 1]).payouts).toEqual([0, 0]);
+    expect(computeBpsSplit(1000, [10000, 1]).valid).toBe(false);
+    expect(computeBpsSplit(1000, [5000, 4000]).payouts).toEqual([0, 0]);
+    expect(computeBpsSplit(1000, [10000]).payouts).toEqual([0]);
+    expect(computeBpsSplit(1000, [10000, 0]).payouts).toEqual([0, 0]);
+    expect(computeBpsSplit(0, [5000, 5000]).payouts).toEqual([0, 0]);
+    expect(computeBpsSplit(-100, [5000, 5000]).payouts).toEqual([0, 0]);
+  });
+
+  it("formats large BigInt ugnot values without precision loss", () => {
+    expect(formatGnotFromUgnot("9000000000000000001")).toBe("9,000,000,000,000.000001");
+    expect(formatGnotFromUgnot("bad")).toBe("0");
   });
 });
 
@@ -92,5 +106,10 @@ STATS:escrows=1|active=1|completed=0|splits=1|volume_ugnot=350000|locked_ugnot=1
     expect(parsed.escrows[0].milestones).toHaveLength(2);
     expect(parsed.escrows[0].milestones[0].status).toBe("Released");
     expect(parsed.splits[0].recipients[0].bps).toBe(7000);
+  });
+
+  it("handles empty or malformed render output gracefully", () => {
+    expect(parseRenderOutput(undefined)).toEqual({ stats: null, escrows: [], splits: [] });
+    expect(parseRenderOutput("invalid garbage")).toEqual({ stats: null, escrows: [], splits: [] });
   });
 });

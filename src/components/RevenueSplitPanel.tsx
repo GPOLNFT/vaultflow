@@ -254,6 +254,11 @@ export function RevenueSplitPanel({
               <span>Zero-dust remainder to #1</span>
               <span className="font-mono">{previewResult.remainder} ugnot</span>
             </div>
+            {!previewResult.valid && (
+              <div className="text-[11px] text-amber-400">
+                Adjust shares to total exactly 100% (10000 bps) to preview payouts.
+              </div>
+            )}
           </div>
         </div>
       </div>

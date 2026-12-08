@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, CheckCircle2, Copy, ExternalLink, X, XCircle, Clock } from "lucide-react";
 import type { StoredTxRecord } from "@/lib/txStorage";
 import { getTxExplorerUrl } from "@/lib/network";
@@ -14,10 +14,25 @@ export function TxReceiptModal({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!tx) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [tx, onClose]);
+
   if (!tx) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Transaction Receipt"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+    >
       <div className="w-full max-w-md rounded-2xl bg-[#0b1022] border border-slate-700 p-6 space-y-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">

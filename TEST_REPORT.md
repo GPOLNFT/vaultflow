@@ -1,4 +1,4 @@
-# VaultFlow 2.0 — Test Report
+# VaultFlow 3.0 — Test Report
 
 ## Smart Contract Test Suite (`realm/vaultflow_test.gno`)
 The following scenarios are implemented in `realm/vaultflow_test.gno`:
@@ -23,10 +23,10 @@ The following scenarios are implemented in `realm/vaultflow_test.gno`:
 19. `Render()` output verification (including `Escrow Milestones`, `Escrow Metadata`, `Split Recipients`)
 
 ## Frontend Unit Test Suite (`npm test`)
-- Vitest tests in `src/lib/__tests__/vaultflow.test.ts` verify `parseGnotToUgnot`, `isValidGnoAddress`, `encodeMilestoneLabels`, `computeBpsSplit`, and `parseRenderOutput`.
+- Vitest tests in `src/lib/__tests__/vaultflow.test.ts` verify `parseGnotToUgnot`, `isValidGnoAddress`, `encodeMilestoneLabels`, `computeBpsSplit` (including sum != 10000 rejection and `MAX_SAFE_INTEGER` precision), `formatGnotFromUgnot`, and `parseRenderOutput` (valid + malformed inputs).
 
 ## Execution Status
-- **Vitest (`npm test`):** Passed (5/5 tests).
+- **Vitest (`npm test`):** Verified in CI and locally (`9/9` tests passing).
 - **Onyx Testnet E2E (`gno.land/r/g1s5utts6mltr965csn6v5h9rm8n8qsw7w8jzvry/v6/vaultflow`):** Deployed at Block `#1717348`; `CreateEscrow`, `ReleaseMilestone`, `CreateSplit`, `DistributeSplit`, and `Render()` executed and verified on-chain.
-- **Gno CLI (`gno test ./realm`):** Ready in repository; requires `gno` CLI installed to execute locally.
+- **Gno CLI (`gno test ./realm`):** Implemented in `realm/vaultflow_test.gno`; not executed in local/CI runners where `gno` CLI is not installed. Run `gno test ./realm` in a Gno toolchain environment to verify Go/Gno test execution directly.
 - **CI & Production Build:** Automated via `.github/workflows/ci.yml` (`verify:sync`, `npm test`, `tsc --noEmit`, `npm run build`).

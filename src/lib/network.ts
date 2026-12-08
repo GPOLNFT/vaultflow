@@ -22,11 +22,28 @@ export function buildUserRealmPath(address: string): string {
   return `gno.land/r/${address.trim()}/${DEFAULT_REALM_NAME}`;
 }
 
-export function formatGnotFromUgnot(ugnot: number | string): string {
-  const raw = typeof ugnot === "string" ? Number(ugnot) : ugnot;
-  if (!Number.isFinite(raw)) return "0";
-  const gnot = raw / ONYX_NETWORK.ugnotPerGnot;
-  return gnot.toLocaleString(undefined, { maximumFractionDigits: 6 });
+export function formatGnotFromUgnot(ugnot: number | string | bigint): string {
+  try {
+    let raw: bigint;
+    if (typeof ugnot === "bigint") {
+      raw = ugnot;
+    } else if (typeof ugnot === "string") {
+      const clean = ugnot.trim();
+      if (!/^-?\d+$/.test(clean)) return "0";
+      raw = BigInt(clean);
+    } else {
+      if (!Number.isFinite(ugnot)) return "0";
+      raw = BigInt(Math.trunc(ugnot));
+    }
+    const neg = raw < BigInt(0);
+    const abs = neg ? -raw : raw;
+    const whole = abs / BigInt(1_000_000);
+    const frac = (abs % BigInt(1_000_000)).toString().padStart(6, "0").replace(/0+$/, "");
+    const wholeFormatted = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+    return `${neg ? "-" : ""}${wholeFormatted}${frac ? `.${frac}` : ""}`;
+  } catch {
+    return "0";
+  }
 }
 
 export function getTxExplorerUrl(txHash: string): string {

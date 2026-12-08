@@ -84,6 +84,7 @@ export default function Home() {
   const [busy, setBusy] = useState<boolean>(false);
   const [toast, setToast] = useState<{ type: "ok" | "err"; msg: string } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inFlightRef = useRef<boolean>(false);
   const [copiedCli, setCopiedCli] = useState<boolean>(false);
 
   const setNav = useCallback((next: NavKey) => {
@@ -105,6 +106,10 @@ export default function Home() {
       setWalletAddress(acc.address);
       setWalletChainId(acc.chainId || "");
       setBalanceUgnot(parseUgnotBalance(acc.coins));
+    } else {
+      setWalletAddress("");
+      setWalletChainId("");
+      setBalanceUgnot(0);
     }
   }, []);
 
@@ -203,6 +208,8 @@ export default function Home() {
   };
 
   const handleDeployRealm = async () => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const creator = requireWallet();
@@ -230,11 +237,14 @@ export default function Home() {
     } catch (err: unknown) {
       notify("err", err instanceof Error ? err.message : "Realm deployment failed.");
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
 
   const handleCreateEscrow = async (payload: EscrowDraftPayload): Promise<boolean> => {
+    if (inFlightRef.current) return false;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const caller = requireWallet();
@@ -285,11 +295,14 @@ export default function Home() {
       notify("err", err instanceof Error ? err.message : "Failed to create escrow.");
       return false;
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
 
   const handleEscrowAction = async (func: string, args: string[], detail: string) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const caller = requireWallet();
@@ -321,11 +334,14 @@ export default function Home() {
     } catch (err: unknown) {
       notify("err", err instanceof Error ? err.message : `${func} failed.`);
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
 
   const handleCreateSplit = async (title: string, addresses: string[], bps: number[]): Promise<boolean> => {
+    if (inFlightRef.current) return false;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const caller = requireWallet();
@@ -360,11 +376,14 @@ export default function Home() {
       notify("err", err instanceof Error ? err.message : "Failed to create split.");
       return false;
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
 
   const handleDistributeSplit = async (splitId: number, ugnot: number, gnotLabel: string) => {
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setBusy(true);
     try {
       const caller = requireWallet();
@@ -398,6 +417,7 @@ export default function Home() {
     } catch (err: unknown) {
       notify("err", err instanceof Error ? err.message : "Distribution failed.");
     } finally {
+      inFlightRef.current = false;
       setBusy(false);
     }
   };
@@ -661,9 +681,26 @@ export default function Home() {
           {nav === "dashboard" && (
             <div className="space-y-6">
               <div className="rounded-2xl bg-gradient-to-r from-indigo-950/70 via-slate-900/90 to-slate-900/90 border border-indigo-500/30 p-6 flex flex-wrap items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="text-xs font-mono text-indigo-300 uppercase tracking-wider">
-                    Non-Custodial GNOT Custody
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-mono text-indigo-300 uppercase tracking-wider">
+                      Non-Custodial GNOT Custody
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider ${
+                        rpcState?.connected && rpcState.realmDeployed
+                          ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+                          : rpcState && !rpcState.connected
+                            ? "bg-rose-500/20 text-rose-300 border border-rose-500/40"
+                            : "bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                      }`}
+                    >
+                      {rpcState?.connected && rpcState.realmDeployed
+                        ? "LIVE ON-CHAIN"
+                        : rpcState && !rpcState.connected
+                          ? "RPC ERROR"
+                          : "NOT DEPLOYED"}
+                    </span>
                   </div>
                   <h2 className="text-2xl font-bold text-white">Escrow & Settlement Dashboard</h2>
                   <p className="text-sm text-slate-400">
@@ -778,8 +815,13 @@ export default function Home() {
                 </div>
 
                 <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-base font-bold text-white">This Browser&apos;s Signed Transactions</h3>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="text-base font-bold text-white">Signed Transactions</h3>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                        LOCAL HISTORY
+                      </span>
+                    </div>
                     <button onClick={() => setNav("history")} className="text-xs text-indigo-400 hover:text-indigo-300">
                       View all →
                     </button>
@@ -871,8 +913,13 @@ export default function Home() {
               <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h2 className="text-lg font-bold text-white">This Browser&apos;s Signed Onyx Transactions</h2>
-                    <p className="text-xs text-slate-400">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-lg font-bold text-white">Signed Onyx Transactions</h2>
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                        LOCAL HISTORY (THIS BROWSER)
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5">
                       Transactions signed via Adena Wallet in this browser are saved locally and verified against Onyx RPC.
                     </p>
                   </div>
