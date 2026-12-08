@@ -35,7 +35,8 @@ interface AdenaWindow extends Window {
   };
 }
 
-export const ONYX_RPC_URL = ONYX_NETWORK.rpcUrl;
+// Same-origin proxy avoids browser CORS restrictions while keeping the upstream RPC fixed server-side.
+export const ONYX_RPC_URL = "/api/onyx";
 export const EXPECTED_CHAIN_ID = ONYX_NETWORK.chainId;
 export const REALM_PATH = ONYX_NETWORK.defaultRealmPath;
 
@@ -335,13 +336,13 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
     const chainId = statusJson?.result?.node_info?.network;
     const height = statusJson?.result?.sync_info?.latest_block_height;
 
-    if (chainId && chainId !== EXPECTED_CHAIN_ID) {
+    if (!chainId || chainId !== EXPECTED_CHAIN_ID) {
       return {
         connected: false,
         realmDeployed: false,
         chainId,
         height,
-        error: `Expected network ${EXPECTED_CHAIN_ID}, but RPC returned ${chainId}.`,
+        error: `Network verification failed: expected ${EXPECTED_CHAIN_ID}, received ${chainId || "unknown"}.`,
       };
     }
 
@@ -352,7 +353,9 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
     let renderError: string | undefined;
     let realmDeployed = false;
 
-    if (renderRes.ok) {
+    if (!renderRes.ok) {
+      renderError = `RPC /abci_query HTTP ${renderRes.status}`;
+    } else {
       const renderJson = await renderRes.json();
       const respBase = renderJson?.result?.response?.ResponseBase;
       const b64 = respBase?.Data;
@@ -367,6 +370,8 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
         } else {
           renderError = logStr.split("\n")[0] || errType || "Failed to query realm Render().";
         }
+      } else {
+        renderError = "RPC /abci_query returned no Render data or structured error.";
       }
     }
 
@@ -375,10 +380,13 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
       const statsHex = utf8ToHex(`${cleanPath}.GetStats()`);
       const statsUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qeval%22&data=${statsHex}`;
       const statsRes = await fetchWithTimeout(statsUrl);
-      if (statsRes.ok) {
+      if (!statsRes.ok) {
+        renderError = renderError || `RPC /qeval HTTP ${statsRes.status}; Realm is reachable but stats could not be loaded.`;
+      } else {
         const statsJson = await statsRes.json();
         const b64 = statsJson?.result?.response?.ResponseBase?.Data;
         if (b64) statsRaw = base64ToUtf8(b64);
+        else renderError = renderError || "Realm Render is available, but GetStats() returned no data.";
       }
     }
 
