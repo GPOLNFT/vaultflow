@@ -119,7 +119,7 @@ export async function connectAdena(): Promise<AdenaAccount> {
       "Adena Wallet extension not found. Please install Adena Wallet in your browser to sign Onyx Testnet transactions."
     );
   }
-  await w.adena.AddEstablish("VaultFlow 2.0");
+  await w.adena.AddEstablish("VaultFlow 3.0");
   const res = await w.adena.GetAccount();
   if (!res?.data?.address) {
     throw new Error("Unable to read Adena Wallet account. Please unlock your wallet and try again.");
@@ -240,7 +240,7 @@ export async function deployRealmViaAdena(params: {
       ],
       gasFee: 1000000,
       gasWanted: 35000000,
-      memo: `VaultFlow 2.0 Deploy (${cleanPath})`,
+      memo: `VaultFlow 3.0 Deploy (${cleanPath})`,
     }),
     ADENA_SIGN_TIMEOUT_MS,
     "Adena Deploy"
@@ -292,7 +292,7 @@ export async function executeRealmCall(params: {
       ],
       gasFee: 1000000,
       gasWanted: 15000000,
-      memo: params.memo || `VaultFlow 2.0: ${params.func}`,
+      memo: params.memo || `VaultFlow 3.0: ${params.func}`,
     }),
     ADENA_SIGN_TIMEOUT_MS,
     `Adena ${params.func}`
