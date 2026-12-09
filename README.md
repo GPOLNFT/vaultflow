@@ -59,7 +59,7 @@ Traditional escrow platforms (Escrow.com, Upwork) charge high platform fees (5%�
 - **Arbiter Trust Model:** When an arbiter is configured, both parties trust that independent third-party address to execute a fair `0–10000` bps split if a dispute is raised. If no arbiter is set, disputes cannot be opened (client can still `CancelAndRefund`, or freelancer can `ClaimAfterDeadline` after deadline expiry).
 - **On-Chain Time Dependency:** `ClaimAfterDeadline` relies on Gno block `time.Now().Unix()` (`deadlineDays` capped at `3650` days).
 - **Browser Transaction History Scope:** The **Transaction History** tab persists transactions signed in the current browser (`localStorage`) and verifies each hash via `/api/onyx/tx`; it is explicitly labeled `LOCAL HISTORY (THIS BROWSER)` rather than a full-chain wallet indexer.
-- **Gno CLI Verification Scope:** `realm/vaultflow_test.gno` defines 19 security/lifecycle unit tests, and the live `v6/vaultflow` realm has been exercised via real Onyx Testnet transactions, but `gno test ./realm` requires a local Gno CLI toolchain (not present in GitHub's Node CI runner).
+- **Gno CLI Verification Scope:** Executed locally with Gno `v1.8.1` (`gno test -v ./gno.land/r/gpolnft/vaultflow/...` in a `gnowork.toml` workspace): **`19/19` passing (`1.46s`)** — `2/2` unit suites (`TestEscrowLifecycleAndBalances`, `TestRevenueSplitAndDustSafety` in `realm/vaultflow_test.gno`) and `17/17` security `filetest`s (`realm/filetests/z_01..z_17_filetest.gno`). GitHub's Node CI runner executes `verify:sync`, `npm test`, `tsc --noEmit`, and `npm run build` without a Gno toolchain; full Gno test output is recorded in [TEST_REPORT.md](./TEST_REPORT.md).
 
 ---
 
@@ -82,8 +82,9 @@ npm run dev
 
 ### Smart Contract Tests & CLI Deployment
 ```bash
-# Run Gno unit tests (requires gno CLI installed locally)
-gno test ./realm
+# Run Gno unit tests + 17 security filetests inside a Gno v1.8.1 gnowork.toml workspace
+# (copy realm/*.gno and realm/filetests/* into examples/gno.land/r/gpolnft/vaultflow)
+gno test -v ./gno.land/r/gpolnft/vaultflow/...
 
 # Deploy via gnokey CLI (or use 1-Click Deploy in the UI)
 gnokey maketx addpkg \
