@@ -45,11 +45,11 @@ const ADENA_SIGN_TIMEOUT_MS = 60000;
 const TX_VERIFY_ATTEMPTS = 5;
 const TX_VERIFY_DELAY_MS = 1500;
 
-async function fetchWithTimeout(url: string, timeoutMs = RPC_TIMEOUT_MS): Promise<Response> {
+async function fetchWithTimeout(url: string, timeoutMs = RPC_TIMEOUT_MS, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await fetch(url, { cache: "no-store", signal: controller.signal });
+    return await fetch(url, { ...init, cache: "no-store", signal: controller.signal });
   } finally {
     clearTimeout(timer);
   }
@@ -365,11 +365,15 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
       };
     }
 
-    const renderHex = utf8ToHex(`${cleanPath}:`);
-    const renderUrl = `${ONYX_RPC_URL}/abci_query?path=vm/qrender&data=${renderHex}`;
-    let renderRes = await fetchWithTimeout(renderUrl);
+    const renderUrl = `${ONYX_RPC_URL}/abci_query`;
+    const renderInit: RequestInit = {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: "vm/qrender", query: `${cleanPath}:` }),
+    };
+    let renderRes = await fetchWithTimeout(renderUrl, RPC_TIMEOUT_MS, renderInit);
     if (!renderRes.ok && renderRes.status >= 500) {
-      renderRes = await fetchWithTimeout(renderUrl);
+      renderRes = await fetchWithTimeout(renderUrl, RPC_TIMEOUT_MS, renderInit);
     }
 
     let renderText: string | undefined;
@@ -404,9 +408,11 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
     let statsRaw: string | undefined;
     if (realmDeployed) {
       try {
-        const statsHex = utf8ToHex(`${cleanPath}.GetStats()`);
-        const statsUrl = `${ONYX_RPC_URL}/abci_query?path=vm/qeval&data=${statsHex}`;
-        const statsRes = await fetchWithTimeout(statsUrl);
+        const statsRes = await fetchWithTimeout(`${ONYX_RPC_URL}/abci_query`, RPC_TIMEOUT_MS, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ path: "vm/qeval", query: `${cleanPath}.GetStats()` }),
+        });
         if (statsRes.ok) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const statsJson = await safeParseJson<any>(statsRes, "/abci_query (qeval)");
