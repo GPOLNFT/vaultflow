@@ -5,6 +5,7 @@ export const dynamic = "force-dynamic";
 
 const RPC_ORIGIN = "https://rpc.onyx.testnets.gno.land";
 const ALLOWED_ENDPOINTS = new Set(["status", "abci_query", "tx", "health"]);
+const ALLOWED_ABCI_PATHS = new Set(["vm/qrender", "vm/qeval"]);
 
 async function fetchUpstream(target: URL): Promise<Response> {
   let lastError: unknown;
@@ -42,7 +43,22 @@ export async function GET(
   }
 
   const target = new URL(`${RPC_ORIGIN}/${path[0]}`);
-  target.search = incoming.search;
+  if (path[0] === "abci_query") {
+    const rawPath = (incoming.searchParams.get("path") || "").trim();
+    const cleanAbciPath = rawPath.replace(/^(%22|")+|(%22|")+$/g, "");
+    if (!ALLOWED_ABCI_PATHS.has(cleanAbciPath)) {
+      return NextResponse.json({ error: "ABCI query path is not allowed." }, { status: 400 });
+    }
+    const dataParam = (incoming.searchParams.get("data") || "").trim();
+    target.searchParams.set("path", cleanAbciPath);
+    if (dataParam) target.searchParams.set("data", dataParam);
+  } else if (path[0] === "tx") {
+    const hashParam = (incoming.searchParams.get("hash") || "").trim();
+    if (!hashParam) {
+      return NextResponse.json({ error: "Missing transaction hash." }, { status: 400 });
+    }
+    target.searchParams.set("hash", hashParam);
+  }
 
   try {
     const upstream = await fetchUpstream(target);

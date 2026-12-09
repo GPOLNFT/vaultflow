@@ -366,7 +366,7 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
     }
 
     const renderHex = utf8ToHex(`${cleanPath}:`);
-    const renderUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qrender%22&data=${renderHex}`;
+    const renderUrl = `${ONYX_RPC_URL}/abci_query?path=vm/qrender&data=${renderHex}`;
     let renderRes = await fetchWithTimeout(renderUrl);
     if (!renderRes.ok && renderRes.status >= 500) {
       renderRes = await fetchWithTimeout(renderUrl);
@@ -405,7 +405,7 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
     if (realmDeployed) {
       try {
         const statsHex = utf8ToHex(`${cleanPath}.GetStats()`);
-        const statsUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qeval%22&data=${statsHex}`;
+        const statsUrl = `${ONYX_RPC_URL}/abci_query?path=vm/qeval&data=${statsHex}`;
         const statsRes = await fetchWithTimeout(statsUrl);
         if (statsRes.ok) {
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
