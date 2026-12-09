@@ -19,7 +19,7 @@ export function NetworkDiagnostics({
 }) {
   const rpcHealthy = Boolean(rpcState?.connected);
   const realmReady = Boolean(rpcState?.realmDeployed);
-  const realmMissing = Boolean(rpcState?.error?.includes("is not deployed"));
+  const realmMissing = Boolean(rpcState?.realmNotFound || rpcState?.error?.includes("is not deployed"));
 
   return (
     <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-5 space-y-4">

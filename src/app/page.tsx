@@ -538,7 +538,13 @@ export default function Home() {
           <div className="flex items-center justify-between text-slate-400">
             <span>Realm Status</span>
             <span className={rpcState?.realmDeployed ? "text-emerald-400 font-semibold" : "text-amber-400 font-semibold"}>
-              {rpcState?.realmDeployed ? "Deployed" : rpcState?.connected ? "Not Deployed" : "Unknown"}
+              {rpcState?.realmDeployed
+                ? "Deployed"
+                : rpcState?.realmNotFound
+                  ? "Not Deployed"
+                  : rpcState?.connected
+                    ? "Query Failed"
+                    : "Unknown"}
             </span>
           </div>
           <div className="font-mono text-[11px] text-slate-500 truncate" title={realmPath}>
@@ -634,16 +640,34 @@ export default function Home() {
             <div className="flex items-center gap-2.5">
               <Rocket className="w-4 h-4 text-sky-400 shrink-0" />
               <span>
-                No VaultFlow realm is currently deployed at <code className="font-mono text-white">{realmPath}</code> on{" "}
-                <strong>{EXPECTED_CHAIN_ID}</strong>.
+                {rpcState.realmNotFound ? (
+                  <>
+                    No VaultFlow realm is currently deployed at <code className="font-mono text-white">{realmPath}</code>{" "}
+                    on <strong>{EXPECTED_CHAIN_ID}</strong>.
+                  </>
+                ) : (
+                  <>
+                    Onyx RPC is online, but querying <code className="font-mono text-white">{realmPath}</code> failed:{" "}
+                    <strong>{rpcState.error || "Temporary query error"}</strong>.
+                  </>
+                )}
               </span>
             </div>
-            <button
-              onClick={() => setNav("docs")}
-              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shrink-0"
-            >
-              Deploy or Set Path
-            </button>
+            {rpcState.realmNotFound ? (
+              <button
+                onClick={() => setNav("docs")}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shrink-0"
+              >
+                Deploy or Set Path
+              </button>
+            ) : (
+              <button
+                onClick={() => syncChain()}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shrink-0"
+              >
+                Retry Query
+              </button>
+            )}
           </div>
         )}
 
@@ -699,7 +723,9 @@ export default function Home() {
                         ? "LIVE ON-CHAIN"
                         : rpcState && !rpcState.connected
                           ? "RPC ERROR"
-                          : "NOT DEPLOYED"}
+                          : rpcState?.realmNotFound
+                            ? "NOT DEPLOYED"
+                            : "QUERY FAILED"}
                     </span>
                   </div>
                   <h2 className="text-2xl font-bold text-white">Escrow & Settlement Dashboard</h2>

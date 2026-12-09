@@ -6,6 +6,27 @@ export const dynamic = "force-dynamic";
 const RPC_ORIGIN = "https://rpc.onyx.testnets.gno.land";
 const ALLOWED_ENDPOINTS = new Set(["status", "abci_query", "tx", "health"]);
 
+async function fetchUpstream(target: URL): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const upstream = await fetch(target.toString(), {
+        method: "GET",
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+        headers: { accept: "application/json" },
+      });
+      if (upstream.status >= 500 && attempt === 0) {
+        continue;
+      }
+      return upstream;
+    } catch (err) {
+      lastError = err;
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Upstream RPC unreachable.");
+}
+
 export async function GET(
   request: Request,
   context: { params: Promise<{ path: string[] }> }
@@ -24,13 +45,9 @@ export async function GET(
   target.search = incoming.search;
 
   try {
-    const upstream = await fetch(target, {
-      method: "GET",
-      cache: "no-store",
-      signal: AbortSignal.timeout(10_000),
-      headers: { accept: "application/json" },
-    });
-    return new Response(upstream.body, {
+    const upstream = await fetchUpstream(target);
+    const bodyText = await upstream.text();
+    return new NextResponse(bodyText, {
       status: upstream.status,
       headers: {
         "content-type": upstream.headers.get("content-type") || "application/json",

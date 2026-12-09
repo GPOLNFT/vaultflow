@@ -40,7 +40,7 @@ export const ONYX_RPC_URL = "/api/onyx";
 export const EXPECTED_CHAIN_ID = ONYX_NETWORK.chainId;
 export const REALM_PATH = ONYX_NETWORK.defaultRealmPath;
 
-const RPC_TIMEOUT_MS = 8000;
+const RPC_TIMEOUT_MS = 14000;
 const ADENA_SIGN_TIMEOUT_MS = 60000;
 const TX_VERIFY_ATTEMPTS = 5;
 const TX_VERIFY_DELAY_MS = 1500;
@@ -325,6 +325,7 @@ export async function executeRealmCall(params: {
 export interface RpcQueryResult {
   connected: boolean;
   realmDeployed: boolean;
+  realmNotFound?: boolean;
   chainId?: string;
   height?: string;
   latencyMs?: number;
@@ -366,10 +367,15 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
 
     const renderHex = utf8ToHex(`${cleanPath}:`);
     const renderUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qrender%22&data=${renderHex}`;
-    const renderRes = await fetchWithTimeout(renderUrl);
+    let renderRes = await fetchWithTimeout(renderUrl);
+    if (!renderRes.ok && renderRes.status >= 500) {
+      renderRes = await fetchWithTimeout(renderUrl);
+    }
+
     let renderText: string | undefined;
     let renderError: string | undefined;
     let realmDeployed = false;
+    let realmNotFound = false;
 
     if (!renderRes.ok) {
       renderError = `RPC /abci_query HTTP ${renderRes.status}`;
@@ -385,6 +391,7 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
         const logStr: string = respBase?.Log || "";
         const errType: string = respBase?.Error?.["@type"] || "";
         if (errType.includes("InvalidPkgPathError") || logStr.includes("package not found")) {
+          realmNotFound = true;
           renderError = `Realm "${cleanPath}" is not deployed on ${EXPECTED_CHAIN_ID} yet. Deploy it from Documentation or enter an existing realm path.`;
         } else {
           renderError = logStr.split("\n")[0] || errType || "Failed to query realm Render().";
@@ -396,17 +403,18 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
 
     let statsRaw: string | undefined;
     if (realmDeployed) {
-      const statsHex = utf8ToHex(`${cleanPath}.GetStats()`);
-      const statsUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qeval%22&data=${statsHex}`;
-      const statsRes = await fetchWithTimeout(statsUrl);
-      if (!statsRes.ok) {
-        renderError = renderError || `RPC /qeval HTTP ${statsRes.status}; Realm is reachable but stats could not be loaded.`;
-      } else {
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const statsJson = await safeParseJson<any>(statsRes, "/abci_query (qeval)");
-        const b64 = statsJson?.result?.response?.ResponseBase?.Data;
-        if (b64) statsRaw = base64ToUtf8(b64);
-        else renderError = renderError || "Realm Render is available, but GetStats() returned no data.";
+      try {
+        const statsHex = utf8ToHex(`${cleanPath}.GetStats()`);
+        const statsUrl = `${ONYX_RPC_URL}/abci_query?path=%22vm/qeval%22&data=${statsHex}`;
+        const statsRes = await fetchWithTimeout(statsUrl);
+        if (statsRes.ok) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const statsJson = await safeParseJson<any>(statsRes, "/abci_query (qeval)");
+          const b64 = statsJson?.result?.response?.ResponseBase?.Data;
+          if (b64) statsRaw = base64ToUtf8(b64);
+        }
+      } catch {
+        // GetStats() is supplementary; Render() already contains STATS:...
       }
     }
 
@@ -414,6 +422,7 @@ export async function queryOnyxRealmRender(pkgPath: string = REALM_PATH): Promis
     return {
       connected: true,
       realmDeployed,
+      realmNotFound,
       chainId,
       height,
       latencyMs: elapsed,
