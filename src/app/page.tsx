@@ -31,25 +31,27 @@ import {
   connectAdena,
   deployRealmViaAdena,
   executeRealmCall,
-  EXPECTED_CHAIN_ID,
   parseUgnotBalance,
-  queryOnyxRealmRender,
-  REALM_PATH,
+  queryRealmRender,
   refreshAdenaAccount,
   type RpcQueryResult,
   subscribeAdenaEvents,
-  verifyTxOnOnyx,
+  verifyTxOnChain,
 } from "@/lib/adena";
 import {
   buildUserRealmPath,
+  DEFAULT_NETWORK_ID,
   formatGnotFromUgnot,
+  getNetworkConfig,
   getRealmGnowebUrl,
   getTxExplorerUrl,
-  ONYX_NETWORK,
+  type GnoNetworkId,
 } from "@/lib/network";
 import {
+  loadSavedNetworkId,
   loadSavedRealmPath,
   loadTxHistory,
+  saveNetworkId,
   saveRealmPath,
   saveTxHistory,
   type StoredTxRecord,
@@ -74,7 +76,9 @@ export default function Home() {
   const [walletChainId, setWalletChainId] = useState<string>("");
   const [balanceUgnot, setBalanceUgnot] = useState<number>(0);
 
-  const [realmPath, setRealmPath] = useState<string>(REALM_PATH);
+  const [networkId, setNetworkId] = useState<GnoNetworkId>(DEFAULT_NETWORK_ID);
+  const activeNetwork = getNetworkConfig(networkId);
+  const [realmPath, setRealmPath] = useState<string>(getNetworkConfig(DEFAULT_NETWORK_ID).defaultRealmPath);
   const [rpcState, setRpcState] = useState<RpcQueryResult | null>(null);
   const [rpcLoading, setRpcLoading] = useState<boolean>(false);
 
@@ -115,10 +119,14 @@ export default function Home() {
 
   useEffect(() => {
     setTxs(loadTxHistory());
-    const savedPath = loadSavedRealmPath();
-    if (savedPath) setRealmPath(savedPath);
-
     const params = new URLSearchParams(window.location.search);
+    const netParam = params.get("network");
+    const initialNet: GnoNetworkId =
+      netParam === "gnoland-1" || netParam === "onyx-1" ? netParam : loadSavedNetworkId();
+    setNetworkId(initialNet);
+    const savedPath = loadSavedRealmPath(initialNet);
+    setRealmPath(savedPath || getNetworkConfig(initialNet).defaultRealmPath);
+
     const escrowParam = Number(params.get("escrow"));
     if (Number.isInteger(escrowParam) && escrowParam > 0) {
       setHighlightEscrowId(escrowParam);
@@ -146,26 +154,36 @@ export default function Home() {
   }, [refreshWalletBalance]);
 
   const syncChain = useCallback(
-    async (targetPath?: string) => {
+    async (targetPath?: string, targetNetworkId?: GnoNetworkId) => {
+      const netId = targetNetworkId ?? networkId;
       setRpcLoading(true);
-      const res = await queryOnyxRealmRender(targetPath || realmPath);
+      const res = await queryRealmRender(targetPath || realmPath, netId);
       setRpcState(res);
       setRpcLoading(false);
     },
-    [realmPath]
+    [realmPath, networkId]
   );
 
   useEffect(() => {
-    syncChain(realmPath);
-  }, [realmPath, syncChain]);
+    syncChain(realmPath, networkId);
+  }, [realmPath, networkId, syncChain]);
+
+  const switchNetwork = (nextNetId: GnoNetworkId) => {
+    if (nextNetId === networkId) return;
+    setNetworkId(nextNetId);
+    saveNetworkId(nextNetId);
+    setRpcState(null);
+    const saved = loadSavedRealmPath(nextNetId);
+    setRealmPath(saved || getNetworkConfig(nextNetId).defaultRealmPath);
+  };
 
   const updateRealmPath = (nextPath: string) => {
     setRealmPath(nextPath);
-    saveRealmPath(nextPath);
+    saveRealmPath(nextPath, networkId);
   };
 
   const parsed = useMemo(() => parseRenderOutput(rpcState?.renderText), [rpcState?.renderText]);
-  const wrongNetwork = Boolean(walletAddress && walletChainId !== EXPECTED_CHAIN_ID);
+  const wrongNetwork = Boolean(walletAddress && walletChainId !== activeNetwork.chainId);
 
   const addTxRecord = (rec: StoredTxRecord) => {
     setTxs((prev) => {
@@ -199,9 +217,9 @@ export default function Home() {
     if (!walletAddress) {
       throw new Error("Please connect Adena Wallet before submitting an on-chain transaction.");
     }
-    if (walletChainId !== EXPECTED_CHAIN_ID) {
+    if (walletChainId !== activeNetwork.chainId) {
       throw new Error(
-        `Network check failed ("${walletChainId || "unknown"}"). Switch Adena Wallet to ${EXPECTED_CHAIN_ID}.`
+        `Network check failed ("${walletChainId || "unknown"}"). Switch Adena Wallet to ${activeNetwork.chainId} (${activeNetwork.name}).`
       );
     }
     return walletAddress;
@@ -213,14 +231,15 @@ export default function Home() {
     setBusy(true);
     try {
       const creator = requireWallet();
-      const target = realmPath.trim() || buildUserRealmPath(creator);
-      const res = await deployRealmViaAdena({ creator, pkgPath: target });
+      const target = realmPath.trim() || buildUserRealmPath(creator, networkId);
+      const res = await deployRealmViaAdena({ creator, pkgPath: target, networkId });
       const status = res.failed ? "Failed" : res.verified ? "Confirmed" : "Pending";
       addTxRecord({
         id: `tx-${Date.now()}`,
         action: "AddPackage",
         detail: `Deploy ${target}`,
         txHash: res.txHash,
+        networkId,
         status,
         blockHeight: res.blockHeight,
         error: res.error,
@@ -255,6 +274,7 @@ export default function Home() {
       const res = await executeRealmCall({
         caller,
         pkgPath: realmPath,
+        networkId,
         func: "CreateEscrow",
         args: [
           payload.recipient,
@@ -276,6 +296,7 @@ export default function Home() {
         detail: `${payload.title} -> ${shortAddr(payload.recipient)}`,
         amountGnot: `${formatGnotFromUgnot(totalUgnot)} GNOT`,
         txHash: res.txHash,
+        networkId,
         status,
         blockHeight: res.blockHeight,
         error: res.error,
@@ -309,6 +330,7 @@ export default function Home() {
       const res = await executeRealmCall({
         caller,
         pkgPath: realmPath,
+        networkId,
         func,
         args,
         memo: `VaultFlow ${func}`,
@@ -319,6 +341,7 @@ export default function Home() {
         action: func,
         detail,
         txHash: res.txHash,
+        networkId,
         status,
         blockHeight: res.blockHeight,
         error: res.error,
@@ -348,6 +371,7 @@ export default function Home() {
       const res = await executeRealmCall({
         caller,
         pkgPath: realmPath,
+        networkId,
         func: "CreateSplit",
         args: [title, addresses.join(","), bps.map(String).join(",")],
         memo: `CreateSplit: ${title}`,
@@ -358,6 +382,7 @@ export default function Home() {
         action: "CreateSplit",
         detail: `${title} (${addresses.length} recipients)`,
         txHash: res.txHash,
+        networkId,
         status,
         blockHeight: res.blockHeight,
         error: res.error,
@@ -390,6 +415,7 @@ export default function Home() {
       const res = await executeRealmCall({
         caller,
         pkgPath: realmPath,
+        networkId,
         func: "DistributeSplit",
         args: [String(splitId)],
         sendUgnot: ugnot,
@@ -402,6 +428,7 @@ export default function Home() {
         detail: `Split #${splitId}`,
         amountGnot: `${gnotLabel} GNOT`,
         txHash: res.txHash,
+        networkId,
         status,
         blockHeight: res.blockHeight,
         error: res.error,
@@ -431,7 +458,7 @@ export default function Home() {
     setBusy(true);
     try {
       const updates = await Promise.all(
-        pending.map(async (t) => ({ txHash: t.txHash, res: await verifyTxOnOnyx(t.txHash, 1) }))
+        pending.map(async (t) => ({ txHash: t.txHash, res: await verifyTxOnChain(t.txHash, t.networkId ?? networkId, 1) }))
       );
       setTxs((prev) => {
         const next = prev.map((item) => {
@@ -448,7 +475,7 @@ export default function Home() {
         saveTxHistory(next);
         return next;
       });
-      notify("ok", `Checked ${pending.length} pending transaction(s) against Onyx RPC.`);
+      notify("ok", `Checked ${pending.length} pending transaction(s) against Gno RPC.`);
     } finally {
       setBusy(false);
     }
@@ -460,7 +487,7 @@ export default function Home() {
     notify("ok", "Browser transaction history cleared.");
   };
 
-  const cliSnippet = `gnokey maketx addpkg \\\n  --pkgpath "${realmPath}" \\\n  --pkgdir "./realm" \\\n  --gas-fee 1000000ugnot \\\n  --gas-wanted 35000000 \\\n  --chainid ${EXPECTED_CHAIN_ID} \\\n  --remote ${ONYX_NETWORK.rpcUrl} <key>`;
+  const cliSnippet = `gnokey maketx addpkg \\\n  -pkgpath "${realmPath}" \\\n  -pkgdir "./realm" \\\n  -gas-fee 1000000ugnot \\\n  -gas-wanted 35000000 \\${activeNetwork.isMainnet ? `\n  -max-deposit "100000000ugnot" \\` : ""}\n  -chainid ${activeNetwork.chainId} \\\n  -remote ${activeNetwork.rpcUrl} <key>`;
 
   const navItems: { id: NavKey; label: string; sub: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: "dashboard", label: "Dashboard", sub: "On-chain overview", icon: LayoutDashboard },
@@ -494,13 +521,35 @@ export default function Home() {
               <div className="text-xl font-extrabold tracking-tight text-white group-hover:text-indigo-300 transition">
                 VaultFlow
               </div>
-              <div className="text-[11px] font-mono text-indigo-400">Gno.land · Onyx Testnet</div>
+              <div className="text-[11px] font-mono text-indigo-400">Gno.land · {activeNetwork.shortName}</div>
             </div>
           </button>
 
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-600/20 border border-indigo-500/40 text-[11px] font-semibold text-indigo-300">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-            ESCROW PORTAL · {EXPECTED_CHAIN_ID}
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-600/20 border border-indigo-500/40 text-[11px] font-semibold text-indigo-300">
+              <span className={`w-2 h-2 rounded-full ${activeNetwork.isMainnet ? "bg-amber-400" : "bg-emerald-400"} animate-pulse`} />
+              ESCROW PORTAL · {activeNetwork.chainId}
+            </div>
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => switchNetwork("onyx-1")}
+                className={`px-2 py-1.5 rounded-lg transition ${
+                  networkId === "onyx-1" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Onyx Testnet
+              </button>
+              <button
+                type="button"
+                onClick={() => switchNetwork("gnoland-1")}
+                className={`px-2 py-1.5 rounded-lg transition ${
+                  networkId === "gnoland-1" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Mainnet
+              </button>
+            </div>
           </div>
 
           <nav className="space-y-1.5">
@@ -530,7 +579,7 @@ export default function Home() {
 
         <div className="rounded-xl bg-slate-900/70 border border-slate-800 p-3.5 space-y-2 text-xs">
           <div className="flex items-center justify-between text-slate-400">
-            <span>Onyx RPC</span>
+            <span>{activeNetwork.shortName} RPC</span>
             <span className={rpcState?.connected ? "text-emerald-400 font-semibold" : "text-rose-400"}>
               {rpcState?.connected ? `Block #${rpcState.height}` : "Offline"}
             </span>
@@ -569,6 +618,26 @@ export default function Home() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-900 border border-slate-800 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => switchNetwork("onyx-1")}
+                className={`px-2 sm:px-2.5 py-1.5 rounded-lg transition whitespace-nowrap ${
+                  networkId === "onyx-1" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                onyx-1
+              </button>
+              <button
+                type="button"
+                onClick={() => switchNetwork("gnoland-1")}
+                className={`px-2 sm:px-2.5 py-1.5 rounded-lg transition whitespace-nowrap ${
+                  networkId === "gnoland-1" ? "bg-indigo-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                gnoland-1
+              </button>
+            </div>
             <button
               onClick={() => syncChain()}
               disabled={rpcLoading}
@@ -630,7 +699,7 @@ export default function Home() {
             <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0" />
             <span>
               Wallet network mismatch (<strong>{walletChainId || "unknown"}</strong>). Switch Adena Wallet to{" "}
-              <strong>{EXPECTED_CHAIN_ID}</strong> before signing transactions.
+              <strong>{activeNetwork.chainId}</strong> ({activeNetwork.name}) before signing transactions.
             </span>
           </div>
         )}
@@ -643,11 +712,20 @@ export default function Home() {
                 {rpcState.realmNotFound ? (
                   <>
                     No VaultFlow realm is currently deployed at <code className="font-mono text-white">{realmPath}</code>{" "}
-                    on <strong>{EXPECTED_CHAIN_ID}</strong>.
+                    on <strong>{activeNetwork.chainId}</strong>.{" "}
+                    {activeNetwork.isMainnet && (
+                      <button
+                        type="button"
+                        onClick={() => switchNetwork("onyx-1")}
+                        className="underline text-sky-300 hover:text-sky-200 font-semibold"
+                      >
+                        View live Onyx Testnet demo
+                      </button>
+                    )}
                   </>
                 ) : (
                   <>
-                    Onyx RPC is online, but querying <code className="font-mono text-white">{realmPath}</code> failed:{" "}
+                    {activeNetwork.shortName} RPC is online, but querying <code className="font-mono text-white">{realmPath}</code> failed:{" "}
                     <strong>{rpcState.error || "Temporary query error"}</strong>.
                   </>
                 )}
@@ -730,7 +808,7 @@ export default function Home() {
                   </div>
                   <h2 className="text-2xl font-bold text-white">Escrow & Settlement Dashboard</h2>
                   <p className="text-sm text-slate-400">
-                    All metrics are read live from the on-chain Realm state on Onyx Testnet ({EXPECTED_CHAIN_ID}).
+                    All metrics are read live from the on-chain Realm state on {activeNetwork.name} ({activeNetwork.chainId}).
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2.5">
@@ -787,11 +865,12 @@ export default function Home() {
                   <div className="text-2xl font-bold text-white tabular-nums">
                     {parsed.stats ? parsed.stats.txs : txs.length}
                   </div>
-                  <div className="text-xs text-slate-500">Onyx Testnet calls</div>
+                  <div className="text-xs text-slate-500">{activeNetwork.shortName} calls</div>
                 </div>
               </div>
 
               <NetworkDiagnostics
+                network={activeNetwork}
                 rpcState={rpcState}
                 realmPath={realmPath}
                 loading={rpcLoading}
@@ -940,13 +1019,13 @@ export default function Home() {
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-bold text-white">Signed Onyx Transactions</h2>
+                      <h2 className="text-lg font-bold text-white">Signed Transactions</h2>
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
                         LOCAL HISTORY (THIS BROWSER)
                       </span>
                     </div>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Transactions signed via Adena Wallet in this browser are saved locally and verified against Onyx RPC.
+                      Transactions signed via Adena Wallet in this browser are saved locally and verified against Gno RPC.
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -1010,7 +1089,7 @@ export default function Home() {
                             <Receipt className="w-3.5 h-3.5" /> Receipt
                           </button>
                           <a
-                            href={getTxExplorerUrl(tx.txHash)}
+                            href={getTxExplorerUrl(tx.txHash, tx.networkId ?? networkId)}
                             target="_blank"
                             rel="noreferrer"
                             className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-400 hover:text-indigo-300"
@@ -1050,7 +1129,9 @@ export default function Home() {
           {nav === "docs" && (
             <div className="grid lg:grid-cols-2 gap-6">
               <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
-                <h2 className="text-lg font-bold text-white">1-Click Deploy to Onyx Testnet ({EXPECTED_CHAIN_ID})</h2>
+                <h2 className="text-lg font-bold text-white">
+                  1-Click Deploy to {activeNetwork.name} ({activeNetwork.chainId})
+                </h2>
                 <p className="text-xs text-slate-400">
                   Deploy <code className="font-mono text-indigo-300">realm/vaultflow.gno</code> directly from your browser via Adena Wallet, or point the UI to any deployed VaultFlow realm path.
                 </p>
@@ -1061,16 +1142,16 @@ export default function Home() {
                       {walletAddress && (
                         <button
                           type="button"
-                          onClick={() => updateRealmPath(buildUserRealmPath(walletAddress))}
+                          onClick={() => updateRealmPath(buildUserRealmPath(walletAddress, networkId))}
                           className="text-[11px] text-indigo-400 hover:text-indigo-300"
                         >
                           Use My Wallet Path
                         </button>
                       )}
-                      {realmPath !== REALM_PATH && (
+                      {realmPath !== activeNetwork.defaultRealmPath && (
                         <button
                           type="button"
-                          onClick={() => updateRealmPath(REALM_PATH)}
+                          onClick={() => updateRealmPath(activeNetwork.defaultRealmPath)}
                           className="inline-flex items-center gap-1 text-[11px] text-slate-400 hover:text-white"
                         >
                           <RotateCcw className="w-3 h-3" /> Reset Default
@@ -1093,16 +1174,22 @@ export default function Home() {
                   >
                     <Rocket className="w-4 h-4" /> Deploy Realm
                   </button>
+                  {activeNetwork.faucetUrl ? (
+                    <a
+                      href={activeNetwork.faucetUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300"
+                    >
+                      Onyx Faucet (Free GNOT) <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  ) : (
+                    <span className="text-[11px] text-amber-300/90">
+                      Mainnet requires GNOT for gas + storage deposit
+                    </span>
+                  )}
                   <a
-                    href={ONYX_NETWORK.faucetUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-indigo-400 hover:text-indigo-300"
-                  >
-                    Onyx Faucet (Free GNOT) <ExternalLink className="w-3.5 h-3.5" />
-                  </a>
-                  <a
-                    href={getRealmGnowebUrl(realmPath)}
+                    href={getRealmGnowebUrl(realmPath, networkId)}
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-xs text-sky-400 hover:text-sky-300"
@@ -1133,7 +1220,7 @@ export default function Home() {
 
               <div className="rounded-2xl bg-[#0b1022] border border-slate-800 p-6 space-y-4">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-bold text-white">Live Onyx RPC Render()</h2>
+                  <h2 className="text-lg font-bold text-white">Live {activeNetwork.shortName} RPC Render()</h2>
                   <button
                     onClick={() => syncChain()}
                     disabled={rpcLoading}
@@ -1143,7 +1230,7 @@ export default function Home() {
                   </button>
                 </div>
                 <pre className="rounded-xl bg-slate-950 border border-slate-800 p-4 text-xs font-mono text-slate-300 overflow-x-auto min-h-[220px] whitespace-pre-wrap">
-                  {rpcState?.renderText || rpcState?.error || "Querying Onyx RPC..."}
+                  {rpcState?.renderText || rpcState?.error || `Querying ${activeNetwork.shortName} RPC...`}
                 </pre>
               </div>
             </div>

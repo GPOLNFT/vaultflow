@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { formatGnotFromUgnot } from "../network";
+import {
+  buildUserRealmPath,
+  formatGnotFromUgnot,
+  getNetworkConfig,
+  getRealmGnowebUrl,
+  getTxExplorerUrl,
+} from "../network";
 import { parseRenderOutput } from "../renderParser";
 import {
   computeBpsSplit,
@@ -59,6 +65,22 @@ describe("VaultFlow validators", () => {
   it("formats large BigInt ugnot values without precision loss", () => {
     expect(formatGnotFromUgnot("9000000000000000001")).toBe("9,000,000,000,000.000001");
     expect(formatGnotFromUgnot("bad")).toBe("0");
+  });
+
+  it("resolves network URLs and realm paths for onyx-1 and gnoland-1 mainnet", () => {
+    const onyx = getNetworkConfig("onyx-1");
+    const mainnet = getNetworkConfig("gnoland-1");
+    expect(onyx.chainId).toBe("onyx-1");
+    expect(mainnet.chainId).toBe("gnoland-1");
+    expect(mainnet.rpcUrl).toBe("https://rpc.gno.land:443");
+    expect(buildUserRealmPath("g1abc", "onyx-1")).toBe("gno.land/r/g1abc/v6/vaultflow");
+    expect(buildUserRealmPath("g1abc", "gnoland-1")).toBe("gno.land/r/g1abc/vaultflow");
+    expect(getTxExplorerUrl("0x123", "gnoland-1")).toBe(
+      "https://gnoscan.io/transactions/details?chainId=gnoland-1&txhash=0x123"
+    );
+    expect(getRealmGnowebUrl("gno.land/r/g1abc/vaultflow", "gnoland-1")).toBe(
+      "https://gno.land/r/g1abc/vaultflow"
+    );
   });
 });
 

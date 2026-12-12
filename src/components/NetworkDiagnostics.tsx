@@ -3,15 +3,16 @@
 import React from "react";
 import { Activity, CheckCircle2, AlertTriangle, RefreshCw } from "lucide-react";
 import type { RpcQueryResult } from "@/lib/adena";
-import { EXPECTED_CHAIN_ID } from "@/lib/adena";
-import { ONYX_NETWORK } from "@/lib/network";
+import type { GnoNetworkConfig } from "@/lib/network";
 
 export function NetworkDiagnostics({
+  network,
   rpcState,
   realmPath,
   loading,
   onRefresh,
 }: {
+  network: GnoNetworkConfig;
   rpcState: RpcQueryResult | null;
   realmPath: string;
   loading: boolean;
@@ -26,7 +27,7 @@ export function NetworkDiagnostics({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Activity className="w-4 h-4 text-sky-400" />
-          <h3 className="text-sm font-bold text-white">Network Diagnostics</h3>
+          <h3 className="text-sm font-bold text-white">Network Diagnostics ({network.shortName})</h3>
         </div>
         <button
           onClick={onRefresh}
@@ -41,8 +42,8 @@ export function NetworkDiagnostics({
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
         <div className="rounded-xl bg-slate-900/60 border border-slate-800/80 p-3 space-y-1">
           <div className="text-slate-500">RPC Endpoint</div>
-          <div className="font-mono text-slate-200 truncate" title={ONYX_NETWORK.rpcUrl}>
-            rpc.onyx.testnets.gno.land
+          <div className="font-mono text-slate-200 truncate" title={network.rpcUrl}>
+            {network.rpcHost}
           </div>
           <div className={rpcHealthy ? "text-emerald-400 font-semibold flex items-center gap-1" : "text-rose-400 font-semibold flex items-center gap-1"}>
             {rpcHealthy ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
@@ -52,7 +53,7 @@ export function NetworkDiagnostics({
 
         <div className="rounded-xl bg-slate-900/60 border border-slate-800/80 p-3 space-y-1">
           <div className="text-slate-500">Chain ID & Height</div>
-          <div className="font-mono text-white font-semibold">{rpcState?.chainId || "Unknown"}</div>
+          <div className="font-mono text-white font-semibold">{rpcState?.chainId || network.chainId}</div>
           <div className="text-slate-400 font-mono">
             {rpcState?.height ? `Block #${rpcState.height}` : "Awaiting block"}
           </div>

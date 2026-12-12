@@ -2,17 +2,17 @@
 
 **Secure Escrow. Transparent Payments. On-Chain Trust.**
 
-VaultFlow 3.0 is a non-custodial milestone escrow, arbiter dispute resolution, and atomic revenue splitting application built natively for **Gno.land Onyx Testnet (`onyx-1`)** using real **GNOT (`ugnot`)** and **Adena Wallet**.
+VaultFlow 3.0 is a non-custodial milestone escrow, arbiter dispute resolution, and atomic revenue splitting application built natively for **Gno.land** (`gnoland-1` Mainnet and `onyx-1` Onyx Testnet) using real **GNOT (`ugnot`)** and **Adena Wallet**.
 
 - **Live App:** https://vaultflow-sepia.vercel.app
 - **Repository:** https://github.com/GPOLNFT/vaultflow
 - **Official Network Reference:** https://docs.gno.land/resources/gnoland-networks/
-- **Network:** Gno.land Onyx Testnet (`onyx-1`)
-- **RPC:** `https://rpc.onyx.testnets.gno.land:443` (served via same-origin `/api/onyx/*` proxy)
-- **Tx-Indexer:** `https://indexer.onyx.testnets.gno.land/graphql`
-- **Explorer:** `https://gnoscan.io` (`onyx-1`)
-- **Faucet:** `https://onyx.testnets.gno.land/faucet`
-- **Live Production Realm (`v6`):** `gno.land/r/g1s5utts6mltr965csn6v5h9rm8n8qsw7w8jzvry/v6/vaultflow` ([View in gnoweb](https://onyx.testnets.gno.land/r/g1s5utts6mltr965csn6v5h9rm8n8qsw7w8jzvry/v6/vaultflow))
+- **Supported Networks:**
+  - **Onyx Testnet (`onyx-1`) — Live Deployed:** RPC `https://rpc.onyx.testnets.gno.land:443` (`/api/gno/onyx-1/*` proxy) · Realm `gno.land/r/g1s5utts6mltr965csn6v5h9rm8n8qsw7w8jzvry/v6/vaultflow` ([View in gnoweb](https://onyx.testnets.gno.land/r/g1s5utts6mltr965csn6v5h9rm8n8qsw7w8jzvry/v6/vaultflow))
+  - **Gno.land Mainnet (`gnoland-1`) — Supported in UI & Ready to Deploy:** RPC `https://rpc.gno.land:443` (`/api/gno/gnoland-1/*` proxy) · Target Realm `gno.land/r/g1s5utts6mltr965csn6v5h9rm8n8qsw7w8jzvry/vaultflow`
+- **Tx-Indexer (Onyx):** `https://indexer.onyx.testnets.gno.land/graphql`
+- **Explorer:** `https://gnoscan.io` (`onyx-1` & `gnoland-1`)
+- **Testnet Faucet:** `https://onyx.testnets.gno.land/faucet` (`https://faucet.gno.land/`)
 
 ---
 
@@ -55,7 +55,7 @@ Traditional escrow platforms (Escrow.com, Upwork) charge high platform fees (5%�
 ---
 
 ## Known Limitations & Security Assumptions
-- **Testnet & Unaudited Status:** VaultFlow 3.0 is deployed on **Gno.land Onyx Testnet (`onyx-1`)** for hackathon demonstration and has **not** undergone a formal third-party security audit. Do not use with mainnet or real-value assets.
+- **Unaudited Smart Contract Notice:** VaultFlow 3.0 is live on **Onyx Testnet (`onyx-1`)** and supports **Gno.land Mainnet (`gnoland-1`)**, but has **not** undergone a formal third-party security audit. Verify the active realm path and use cautious amounts when interacting with mainnet GNOT.
 - **Arbiter Trust Model:** When an arbiter is configured, both parties trust that independent third-party address to execute a fair `0–10000` bps split if a dispute is raised. If no arbiter is set, disputes cannot be opened (client can still `CancelAndRefund`, or freelancer can `ClaimAfterDeadline` after deadline expiry).
 - **On-Chain Time Dependency:** `ClaimAfterDeadline` relies on Gno block `time.Now().Unix()` (`deadlineDays` capped at `3650` days).
 - **Browser Transaction History Scope:** The **Transaction History** tab persists transactions signed in the current browser (`localStorage`) and verifies each hash via `/api/onyx/tx`; it is explicitly labeled `LOCAL HISTORY (THIS BROWSER)` rather than a full-chain wallet indexer.
@@ -86,15 +86,15 @@ npm run dev
 # (copy realm/*.gno and realm/filetests/* into examples/gno.land/r/gpolnft/vaultflow)
 gno test -v ./gno.land/r/gpolnft/vaultflow/...
 
-# Deploy via gnokey CLI (or use 1-Click Deploy in the UI)
+# Deploy via gnokey CLI (Onyx Testnet example; use -chainid gnoland-1 -remote https://rpc.gno.land:443 -max-deposit "100000000ugnot" for Mainnet)
 gnokey maketx addpkg \
-  --pkgpath "gno.land/r/<your-address>/v6/vaultflow" \
-  --pkgdir "./realm" \
-  --gas-fee 1000000ugnot \
-  --gas-wanted 35000000 \
-  --broadcast \
-  --chainid onyx-1 \
-  --remote https://rpc.onyx.testnets.gno.land:443 <your-key>
+  -pkgpath "gno.land/r/<your-address>/v6/vaultflow" \
+  -pkgdir "./realm" \
+  -gas-fee 1000000ugnot \
+  -gas-wanted 35000000 \
+  -broadcast \
+  -chainid onyx-1 \
+  -remote https://rpc.onyx.testnets.gno.land:443 <your-key>
 ```
 
 ---

@@ -24,5 +24,5 @@
 
 ## Frontend Security
 - No private keys or seed phrases are ever requested or stored.
-- Strict network guard requires `chainId === "onyx-1"` before any signing call (rejects missing or mismatched chain IDs).
+- Strict network guard requires `chainId` to match the selected network (`"onyx-1"` for Onyx Testnet or `"gnoland-1"` for Gno.land Mainnet) before any signing call (rejects missing or mismatched chain IDs).
 - Zero simulated or fabricated transaction hashes.
