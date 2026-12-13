@@ -5,6 +5,8 @@
 VaultFlow 3.0 is a non-custodial milestone escrow, arbiter dispute resolution, and atomic revenue splitting application built natively for **Gno.land** (`gnoland-1` Mainnet and `onyx-1` Onyx Testnet) using real **GNOT (`ugnot`)** and **Adena Wallet**.
 
 - **Live App:** https://vaultflow-sepia.vercel.app
+- **Demo Video:** https://www.youtube.com/watch?v=PMt8C9Qi8qM
+- **DoraHacks BUIDL:** https://dorahacks.io/build/54332
 - **Repository:** https://github.com/GPOLNFT/vaultflow
 - **Official Network Reference:** https://docs.gno.land/resources/gnoland-networks/
 - **Supported Networks:**

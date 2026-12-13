@@ -1,5 +1,8 @@
 # VaultFlow 3.0 — End-to-End Onyx Testnet Demo Guide
 
+- **Official Demo Video:** https://www.youtube.com/watch?v=PMt8C9Qi8qM
+- **DoraHacks BUIDL:** https://dorahacks.io/build/54332
+
 ## Prerequisites
 1. Install the **Adena Wallet** Chrome extension.
 2. Switch Adena and the top-bar network selector in VaultFlow to **Onyx Testnet (`onyx-1`)** (or **Mainnet (`gnoland-1`)** once deployed).
